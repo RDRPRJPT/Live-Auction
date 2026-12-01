@@ -11,6 +11,11 @@ interface CreateAuctionRequest {
     endTime: string;
 }
 
+interface PlaceBidRequest {
+    bidderId: number;
+    amount: number;
+}
+
 export async function getAuctions(
     req: Request,
     res: Response
@@ -113,5 +118,131 @@ export async function createAuction(
             success: false,
             message: "Failed to create auction"
         });
+    }
+}
+
+export async function placeBid(
+    req: Request<{ id: string }, {}, PlaceBidRequest>,
+    res: Response
+): Promise<void> {
+    const client = await pool.connect();
+
+    try {
+        const auctionId = Number(req.params.id);
+        const { bidderId, amount } = req.body;
+
+        if (
+            !Number.isInteger(auctionId) ||
+            auctionId <= 0 ||
+            !Number.isInteger(bidderId) ||
+            bidderId <= 0 ||
+            typeof amount !== "number" ||
+            !Number.isFinite(amount) ||
+            amount <= 0
+        ) {
+            res.status(400).json({
+                success: false,
+                message: "Invalid bid details"
+            });
+            return;
+        }
+
+        await client.query("BEGIN");
+
+        const auctionResult = await client.query(
+            `SELECT *
+             FROM auctions
+             WHERE id = $1
+             FOR UPDATE`,
+            [auctionId]
+        );
+
+        if (auctionResult.rows.length === 0) {
+            await client.query("ROLLBACK");
+
+            res.status(404).json({
+                success: false,
+                message: "Auction not found"
+            });
+            return;
+        }
+
+        const auction = auctionResult.rows[0];
+
+        if (auction.status !== "active") {
+            await client.query("ROLLBACK");
+
+            res.status(400).json({
+                success: false,
+                message: "Auction is not active"
+            });
+            return;
+        }
+
+        if (auction.end_time <= new Date()) {
+            await client.query("ROLLBACK");
+
+            res.status(400).json({
+                success: false,
+                message: "Auction has ended"
+            });
+            return;
+        }
+
+        if (auction.seller_id === bidderId) {
+            await client.query("ROLLBACK");
+
+            res.status(400).json({
+                success: false,
+                message: "You cannot bid on your own auction"
+            });
+            return;
+        }
+
+        const minimumBid = Number(auction.current_price) + 100;
+
+        if (amount < minimumBid) {
+            await client.query("ROLLBACK");
+
+            res.status(400).json({
+                success: false,
+                message: `Minimum bid amount is ${minimumBid}`
+            });
+            return;
+        }
+
+        const bidResult = await client.query(
+            `INSERT INTO bids (auction_id, bidder_id, amount)
+             VALUES ($1, $2, $3)
+             RETURNING *`,
+            [auctionId, bidderId, amount]
+        );
+
+        await client.query(
+            `UPDATE auctions
+             SET current_price = $1
+             WHERE id = $2`,
+            [amount, auctionId]
+        );
+
+        await client.query("COMMIT");
+
+        res.status(201).json({
+            success: true,
+            message: "Bid placed successfully",
+            bid: bidResult.rows[0]
+        });
+
+    } catch (error) {
+        await client.query("ROLLBACK");
+
+        console.error("Failed to place bid:", error);
+
+        res.status(500).json({
+            success: false,
+            message: "Failed to place bid"
+        });
+    } finally {
+        client.release();
     }
 }
