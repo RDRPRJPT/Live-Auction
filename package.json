@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "jest --runInBand",
     "build": "tsc",
     "start": "node dist/index.js"
   },
@@ -16,6 +16,8 @@
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.11",
     "@types/pg": "^8.23.1",
+    "jest": "^30.5.2",
+    "supertest": "^7.3.2",
     "typescript": "^7.0.2"
   },
   "dependencies": {
