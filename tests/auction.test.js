@@ -1,4 +1,3 @@
-
 const request = require("supertest");
 const app = require("../dist/app.js").default;
 const pool = require("../dist/config/db.js").default;
@@ -260,5 +259,38 @@ describe("Auction API", () => {
         );
 
         expect(bids.rows).toHaveLength(1);
+    });
+    test("rejects bids from nonexistent bidders", async () => {
+    const response = await request(app)
+        .post(`/api/auctions/${auctionId}/bids`)
+        .send({
+            bidderId: 99999,
+            amount: 25100
+        });
+
+    expect(response.status).toBe(404);
+    expect(response.body.message).toBe("Bidder not found");
+});
+
+    test("rejects bids before an auction starts", async () => {
+        await pool.query(
+            `UPDATE auctions
+            SET start_time = NOW() + INTERVAL '1 hour',
+                end_time = NOW() + INTERVAL '2 hours'
+            WHERE id = $1`,
+            [auctionId]
+        );
+
+        const response = await request(app)
+            .post(`/api/auctions/${auctionId}/bids`)
+            .send({
+                bidderId,
+                amount: 25100
+            });
+
+        expect(response.status).toBe(400);
+        expect(response.body.message).toBe(
+            "Auction has not started yet"
+        );
     });
 });

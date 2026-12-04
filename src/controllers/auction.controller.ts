@@ -1,5 +1,6 @@
 import { Request, Response } from "express";
 import pool from "../config/db.js";
+import type { PoolClient } from "pg";
 
 interface CreateAuctionRequest {
     sellerId: number;
@@ -124,7 +125,8 @@ export async function placeBid(
     req: Request<{ id: string }, {}, PlaceBidRequest>,
     res: Response
 ): Promise<void> {
-    const client = await pool.connect();
+    let client: PoolClient | undefined;
+    let transactionStarted = false;
 
     try {
         const auctionId = Number(req.params.id);
@@ -146,7 +148,10 @@ export async function placeBid(
             return;
         }
 
+        client = await pool.connect();
+
         await client.query("BEGIN");
+        transactionStarted = true;
 
         const auctionResult = await client.query(
             `SELECT *
@@ -158,6 +163,7 @@ export async function placeBid(
 
         if (auctionResult.rows.length === 0) {
             await client.query("ROLLBACK");
+            transactionStarted = false;
 
             res.status(404).json({
                 success: false,
@@ -168,8 +174,25 @@ export async function placeBid(
 
         const auction = auctionResult.rows[0];
 
+        const bidderResult = await client.query(
+            "SELECT id FROM users WHERE id = $1",
+            [bidderId]
+        );
+
+        if (bidderResult.rows.length === 0) {
+            await client.query("ROLLBACK");
+            transactionStarted = false;
+
+            res.status(404).json({
+                success: false,
+                message: "Bidder not found"
+            });
+            return;
+        }
+
         if (auction.status !== "active") {
             await client.query("ROLLBACK");
+            transactionStarted = false;
 
             res.status(400).json({
                 success: false,
@@ -178,8 +201,22 @@ export async function placeBid(
             return;
         }
 
-        if (auction.end_time <= new Date()) {
+        const now = new Date();
+
+        if (new Date(auction.start_time) > now) {
             await client.query("ROLLBACK");
+            transactionStarted = false;
+
+            res.status(400).json({
+                success: false,
+                message: "Auction has not started yet"
+            });
+            return;
+        }
+
+        if (new Date(auction.end_time) <= now) {
+            await client.query("ROLLBACK");
+            transactionStarted = false;
 
             res.status(400).json({
                 success: false,
@@ -188,8 +225,9 @@ export async function placeBid(
             return;
         }
 
-        if (auction.seller_id === bidderId) {
+        if (Number(auction.seller_id) === bidderId) {
             await client.query("ROLLBACK");
+            transactionStarted = false;
 
             res.status(400).json({
                 success: false,
@@ -202,6 +240,7 @@ export async function placeBid(
 
         if (amount < minimumBid) {
             await client.query("ROLLBACK");
+            transactionStarted = false;
 
             res.status(400).json({
                 success: false,
@@ -225,6 +264,7 @@ export async function placeBid(
         );
 
         await client.query("COMMIT");
+        transactionStarted = false;
 
         res.status(201).json({
             success: true,
@@ -233,15 +273,22 @@ export async function placeBid(
         });
 
     } catch (error) {
-        await client.query("ROLLBACK");
-
         console.error("Failed to place bid:", error);
+
+        if (client && transactionStarted) {
+            try {
+                await client.query("ROLLBACK");
+            } catch (rollbackError) {
+                console.error("Transaction rollback failed:", rollbackError);
+            }
+        }
 
         res.status(500).json({
             success: false,
             message: "Failed to place bid"
         });
+
     } finally {
-        client.release();
+        client?.release();
     }
 }
