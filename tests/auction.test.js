@@ -1,3 +1,4 @@
+
 const request = require("supertest");
 const app = require("../dist/app.js").default;
 const pool = require("../dist/config/db.js").default;
@@ -195,6 +196,18 @@ describe("Auction API", () => {
         expect(response.body.message).toBe("Auction not found");
     });
 
+    test("rejects malformed auction IDs", async () => {
+        const response = await request(app)
+            .post("/api/auctions/abc/bids")
+            .send({
+                bidderId,
+                amount: 25100
+            });
+
+        expect(response.status).toBe(400);
+        expect(response.body.message).toBe("Invalid bid details");
+    });
+
     test("rejects bids on expired auctions", async () => {
         await pool.query(
             `UPDATE auctions
@@ -260,24 +273,79 @@ describe("Auction API", () => {
 
         expect(bids.rows).toHaveLength(1);
     });
-    test("rejects bids from nonexistent bidders", async () => {
-    const response = await request(app)
-        .post(`/api/auctions/${auctionId}/bids`)
-        .send({
-            bidderId: 99999,
-            amount: 25100
-        });
 
-    expect(response.status).toBe(404);
-    expect(response.body.message).toBe("Bidder not found");
-});
+    test("rejects bids from nonexistent bidders", async () => {
+        const response = await request(app)
+            .post(`/api/auctions/${auctionId}/bids`)
+            .send({
+                bidderId: 99999,
+                amount: 25100
+            });
+
+        expect(response.status).toBe(404);
+        expect(response.body.message).toBe("Bidder not found");
+    });
+
+    test("rejects malformed bidder IDs", async () => {
+        const response = await request(app)
+            .post(`/api/auctions/${auctionId}/bids`)
+            .send({
+                bidderId: "abc",
+                amount: 25100
+            });
+
+        expect(response.status).toBe(400);
+        expect(response.body.message).toBe("Invalid bid details");
+    });
+
+    test.each([
+        0,
+        -100,
+        null,
+        "25100"
+    ])("rejects invalid bid amount: %p", async (amount) => {
+        const response = await request(app)
+            .post(`/api/auctions/${auctionId}/bids`)
+            .send({
+                bidderId,
+                amount
+            });
+
+        expect(response.status).toBe(400);
+        expect(response.body.message).toBe("Invalid bid details");
+    });
+
+    test("rejected bids do not change the auction current price", async () => {
+        const response = await request(app)
+            .post(`/api/auctions/${auctionId}/bids`)
+            .send({
+                bidderId,
+                amount: 20000
+            });
+
+        expect(response.status).toBe(400);
+
+        const result = await pool.query(
+            "SELECT current_price FROM auctions WHERE id = $1",
+            [auctionId]
+        );
+
+        expect(Number(result.rows[0].current_price)).toBe(25000);
+
+        const bids = await pool.query(
+            "SELECT * FROM bids WHERE auction_id = $1",
+            [auctionId]
+        );
+
+        expect(bids.rows).toHaveLength(0);
+    });
 
     test("rejects bids before an auction starts", async () => {
         await pool.query(
             `UPDATE auctions
-            SET start_time = NOW() + INTERVAL '1 hour',
-                end_time = NOW() + INTERVAL '2 hours'
-            WHERE id = $1`,
+             SET start_time = NOW() + INTERVAL '1 hour',
+                 end_time = NOW() + INTERVAL '2 hours'
+             WHERE id = $1`,
             [auctionId]
         );
 

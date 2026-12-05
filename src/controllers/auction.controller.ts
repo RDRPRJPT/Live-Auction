@@ -65,7 +65,9 @@ export async function createAuction(
             !Number.isFinite(startingPrice) ||
             startingPrice <= 0 ||
             typeof startTime !== "string" ||
-            typeof endTime !== "string"
+            typeof endTime !== "string"  ||
+            !Number.isInteger(sellerId) ||
+            sellerId <= 0 
         ) {
             res.status(400).json({
                 success: false,
@@ -88,7 +90,18 @@ export async function createAuction(
             });
             return;
         }
+        const sellerResult = await pool.query(
+            "SELECT id FROM users WHERE id = $1",
+            [sellerId]
+        );
 
+        if (sellerResult.rows.length === 0) {
+            res.status(404).json({
+                success: false,
+                message: "Seller not found"
+            });
+            return;
+        }
         const result = await pool.query(
             `INSERT INTO auctions
                 (seller_id, title, description, starting_price,
@@ -138,7 +151,7 @@ export async function placeBid(
             !Number.isInteger(bidderId) ||
             bidderId <= 0 ||
             typeof amount !== "number" ||
-            !Number.isFinite(amount) ||
+            !Number.isSafeInteger(amount) ||
             amount <= 0
         ) {
             res.status(400).json({

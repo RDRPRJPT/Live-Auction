@@ -1,12 +1,6 @@
 const requests = [
-    {
-        bidderId: 2,
-        amount: 25300
-    },
-    {
-        bidderId: 4,
-        amount: 25400
-    }
+    { bidderId: 2, amount: 25100 },
+    { bidderId: 3, amount: 25500 }
 ];
 
 async function sendBid(bid) {
@@ -21,21 +15,16 @@ async function sendBid(bid) {
         }
     );
 
-    const data = await response.json();
-
     return {
-        bidderId: bid.bidderId,
+        amount: bid.amount,
         status: response.status,
-        response: data
+        result: await response.json()
     };
 }
 
-async function testConcurrentBids() {
-    const results = await Promise.all(
-        requests.map(sendBid)
-    );
-
-    console.log(results);
+async function runConcurrentBids() {
+    const results = await Promise.all(requests.map(sendBid));
+    console.dir(results, { depth: null });
 }
 
-testConcurrentBids();
+runConcurrentBids();
