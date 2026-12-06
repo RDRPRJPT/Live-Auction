@@ -1,6 +1,7 @@
 import { Request, Response } from "express";
 import pool from "../config/db.js";
 import type { PoolClient } from "pg";
+import type { Server } from "socket.io";
 
 interface CreateAuctionRequest {
     sellerId: number;
@@ -16,15 +17,20 @@ interface PlaceBidRequest {
     amount: number;
 }
 
+
 export async function getAuctions(
     req: Request,
     res: Response
 ): Promise<void> {
     try {
         const result = await pool.query(
-            `SELECT *
-             FROM auctions
-             ORDER BY created_at DESC`
+            `SELECT
+                a.*,
+                COUNT(b.id)::int AS bid_count
+             FROM auctions a
+             LEFT JOIN bids b ON a.id = b.auction_id
+             GROUP BY a.id
+             ORDER BY a.created_at DESC`
         );
 
         res.status(200).json({
@@ -40,6 +46,113 @@ export async function getAuctions(
         });
     }
 }
+
+
+export async function getAuctionById(
+    req: Request<{ id: string }>,
+    res: Response
+): Promise<void> {
+    try {
+        const auctionId = Number(req.params.id);
+
+        if (!Number.isInteger(auctionId) || auctionId <= 0) {
+            res.status(400).json({
+                success: false,
+                message: "Invalid auction ID"
+            });
+            return;
+        }
+
+        const result = await pool.query(
+            `SELECT
+                a.*,
+                COUNT(b.id)::int AS bid_count
+             FROM auctions a
+             LEFT JOIN bids b ON a.id = b.auction_id
+             WHERE a.id = $1
+             GROUP BY a.id`,
+            [auctionId]
+        );
+
+        if (result.rows.length === 0) {
+            res.status(404).json({
+                success: false,
+                message: "Auction not found"
+            });
+            return;
+        }
+
+        res.status(200).json({
+            success: true,
+            auction: result.rows[0]
+        });
+
+    } catch (error) {
+        console.error("Failed to fetch auction:", error);
+
+        res.status(500).json({
+            success: false,
+            message: "Failed to fetch auction"
+        });
+    }
+}
+
+export async function getAuctionBids(
+    req: Request<{ id: string }>,
+    res: Response
+): Promise<void> {
+    try {
+        const auctionId = Number(req.params.id);
+
+        if (!Number.isInteger(auctionId) || auctionId <= 0) {
+            res.status(400).json({
+                success: false,
+                message: "Invalid auction ID"
+            });
+            return;
+        }
+
+        const auctionResult = await pool.query(
+            "SELECT id FROM auctions WHERE id = $1",
+            [auctionId]
+        );
+
+        if (auctionResult.rows.length === 0) {
+            res.status(404).json({
+                success: false,
+                message: "Auction not found"
+            });
+            return;
+        }
+
+        const result = await pool.query(
+            `SELECT
+                b.id,
+                b.amount,
+                b.created_at,
+                u.username AS bidder_username
+             FROM bids b
+             JOIN users u ON b.bidder_id = u.id
+             WHERE b.auction_id = $1
+             ORDER BY b.created_at DESC`,
+            [auctionId]
+        );
+
+        res.status(200).json({
+            success: true,
+            bids: result.rows
+        });
+
+    } catch (error) {
+        console.error("Failed to fetch auction bids:", error);
+
+        res.status(500).json({
+            success: false,
+            message: "Failed to fetch auction bids"
+        });
+    }
+}
+
 
 export async function createAuction(
     req: Request<{}, {}, CreateAuctionRequest>,
@@ -188,7 +301,7 @@ export async function placeBid(
         const auction = auctionResult.rows[0];
 
         const bidderResult = await client.query(
-            "SELECT id FROM users WHERE id = $1",
+            "SELECT id, username FROM users WHERE id = $1",
             [bidderId]
         );
 
@@ -278,6 +391,17 @@ export async function placeBid(
 
         await client.query("COMMIT");
         transactionStarted = false;
+
+        // Broadcast only after the transaction commits successfully.
+        const io = req.app.get("io") as Server | undefined;
+
+        io?.to(`auction:${auctionId}`).emit("newBid", {
+            bid: {
+                ...bidResult.rows[0],
+                bidder_username: bidderResult.rows[0].username
+            },
+            currentPrice: amount
+        });
 
         res.status(201).json({
             success: true,

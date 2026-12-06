@@ -1,0 +1,381 @@
+import { useEffect, useState } from "react";
+import type { FormEvent } from "react";
+import { Link, useParams } from "react-router-dom";
+import socket from "../services/socket";
+import "../App.css";
+
+import {
+  fetchAuctionById,
+  fetchAuctionBids,
+  placeBid,
+} from "../services/auctionService";
+
+import type { Auction, Bid } from "../types/auction";
+
+const TEMPORARY_BIDDER_ID = 2;
+
+function formatPrice(price: string | number): string {
+  return new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    maximumFractionDigits: 2,
+  }).format(Number(price));
+}
+
+function formatDate(dateString: string): string {
+  return new Date(dateString).toLocaleString("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+function AuctionDetails() {
+  const { id } = useParams<{ id: string }>();
+
+  const [auction, setAuction] = useState<Auction | null>(null);
+  const [bids, setBids] = useState<Bid[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const [bidAmount, setBidAmount] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [bidError, setBidError] = useState("");
+  const [bidSuccess, setBidSuccess] = useState("");
+
+  useEffect(() => {
+    async function loadAuctionDetails() {
+      try {
+        if (!id || !/^\d+$/.test(id) || Number(id) <= 0) {
+          throw new Error("Invalid auction ID");
+        }
+
+        const auctionId = Number(id);
+
+        const [auctionData, bidData] = await Promise.all([
+          fetchAuctionById(auctionId),
+          fetchAuctionBids(auctionId),
+        ]);
+
+        setAuction(auctionData);
+        setBids(bidData);
+      } catch (err) {
+        setError(
+          err instanceof Error ? err.message : "Something went wrong."
+        );
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    loadAuctionDetails();
+  }, [id]);
+
+  useEffect(() => {
+    if (!id || !/^\d+$/.test(id) || Number(id) <= 0) {
+        return;
+    }
+
+    const auctionId = Number(id);
+
+    socket.emit("joinAuction", auctionId);
+
+    return () => {
+        socket.emit("leaveAuction", auctionId);
+    };
+}, [id]);
+    useEffect(() => {
+        async function handleNewBid() {
+            if (!id || !/^\d+$/.test(id)) {
+            return;
+            }
+
+            try {
+            const auctionId = Number(id);
+
+            const [updatedAuction, updatedBids] = await Promise.all([
+                fetchAuctionById(auctionId),
+                fetchAuctionBids(auctionId),
+            ]);
+
+            setAuction(updatedAuction);
+            setBids(updatedBids);
+            } catch (error) {
+            console.error("Failed to refresh auction after new bid:", error);
+            }
+        }
+
+        socket.on("newBid", handleNewBid);
+
+        return () => {
+            socket.off("newBid", handleNewBid);
+        };
+        }, [id]);
+  async function handlePlaceBid(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    if (!auction || !id) return;
+
+    setBidError("");
+    setBidSuccess("");
+
+    const amount = Number(bidAmount);
+    const minimumBid = Number(auction.current_price) + 100;
+
+    if (!Number.isSafeInteger(amount) || amount < minimumBid) {
+      setBidError(
+        `Your bid must be at least ${formatPrice(minimumBid)}.`
+      );
+      return;
+    }
+
+    try {
+      setSubmitting(true);
+
+      await placeBid(Number(id), TEMPORARY_BIDDER_ID, amount);
+
+      const [updatedAuction, updatedBids] = await Promise.all([
+        fetchAuctionById(Number(id)),
+        fetchAuctionBids(Number(id)),
+      ]);
+
+      setAuction(updatedAuction);
+      setBids(updatedBids);
+      setBidAmount("");
+      setBidSuccess("Your bid was placed successfully.");
+    } catch (err) {
+      setBidError(
+        err instanceof Error ? err.message : "Unable to place your bid."
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  if (loading) {
+    return (
+      <main className="page-container">
+        <p className="hero-description">Loading auction details...</p>
+      </main>
+    );
+  }
+
+  if (error || !auction) {
+    return (
+      <main className="page-container">
+        <section className="auctions-section">
+          <p className="eyebrow">AUCTION DETAILS</p>
+          <h2>Unable to load auction</h2>
+          <p className="hero-description">
+            {error || "Auction not found."}
+          </p>
+          <Link to="/" className="primary-button">
+            Back to auctions
+          </Link>
+        </section>
+      </main>
+    );
+  }
+
+  const minimumBid = Number(auction.current_price) + 100;
+  const isSeller = auction.seller_id === TEMPORARY_BIDDER_ID;
+  const canBid = auction.status === "active" && !isSeller;
+
+  return (
+    <div className="app">
+      <nav className="navbar">
+        <Link to="/" className="brand">
+          BID<span>.</span>HOUSE
+        </Link>
+
+        <Link to="/" className="text-link">
+          ← Back to auctions
+        </Link>
+      </nav>
+
+      <main className="page-container">
+        <section className="auctions-section">
+          <p className="eyebrow">
+            LOT {String(auction.id).padStart(3, "0")}
+          </p>
+
+          <h1>{auction.title}</h1>
+
+          <p className="hero-description">
+            {auction.description || "No description provided."}
+          </p>
+
+          <div className="auction-card" style={{ marginTop: "35px" }}>
+            <div className="card-content">
+              <div className="card-meta">
+                <span>Auction #{auction.id}</span>
+                <span className="live-indicator">
+                  <i />
+                  {auction.status}
+                </span>
+              </div>
+
+              <div className="card-footer">
+                <div>
+                  <p className="price-label">Starting price</p>
+                  <p className="price">
+                    {formatPrice(auction.starting_price)}
+                  </p>
+                </div>
+
+                <div>
+                  <p className="price-label">Current bid</p>
+                  <p className="price">
+                    {formatPrice(auction.current_price)}
+                  </p>
+                </div>
+              </div>
+
+              <div className="card-footer">
+                <div>
+                  <p className="price-label">Total bids</p>
+                  <p className="price">{auction.bid_count}</p>
+                </div>
+
+                <div>
+                  <p className="price-label">Auction ends</p>
+                  <p className="price">
+                    {formatDate(auction.end_time)}
+                  </p>
+                </div>
+              </div>
+
+              <p className="hero-description">
+                Seller ID: {auction.seller_id}
+              </p>
+            </div>
+          </div>
+
+          <section style={{ marginTop: "45px" }}>
+            <p className="eyebrow">PLACE YOUR BID</p>
+            <h2
+              style={{
+                fontFamily: "var(--font-display)",
+                marginTop: "10px",
+              }}
+            >
+              Make an offer
+            </h2>
+
+            {canBid ? (
+              <form
+                onSubmit={handlePlaceBid}
+                style={{
+                  marginTop: "22px",
+                  maxWidth: "480px",
+                }}
+              >
+                <p className="price-label" style={{ marginBottom: "10px" }}>
+                  Minimum bid: {formatPrice(minimumBid)}
+                </p>
+
+                <input
+                  type="number"
+                  min={minimumBid}
+                  step="1"
+                  value={bidAmount}
+                  onChange={(event) => setBidAmount(event.target.value)}
+                  placeholder="Enter your bid amount"
+                  disabled={submitting}
+                  required
+                  style={{
+                    width: "100%",
+                    padding: "15px",
+                    background: "var(--color-surface)",
+                    color: "var(--color-text)",
+                    border: "1px solid var(--color-border)",
+                    borderRadius: "6px",
+                    fontSize: "16px",
+                    marginBottom: "15px",
+                  }}
+                />
+
+                <button
+                  type="submit"
+                  className="primary-button"
+                  disabled={submitting}
+                >
+                  {submitting ? "Placing bid..." : "Place bid"}
+                </button>
+
+                {bidError && (
+                  <p
+                    role="alert"
+                    style={{ color: "#e58b80", marginTop: "15px" }}
+                  >
+                    {bidError}
+                  </p>
+                )}
+
+                {bidSuccess && (
+                  <p
+                    role="status"
+                    style={{ color: "#9cbd91", marginTop: "15px" }}
+                  >
+                    {bidSuccess}
+                  </p>
+                )}
+              </form>
+            ) : (
+              <p className="hero-description" style={{ marginTop: "15px" }}>
+                {isSeller
+                  ? "You cannot bid on your own auction."
+                  : "Bidding is unavailable because this auction is not active."}
+              </p>
+            )}
+          </section>
+
+          <section style={{ marginTop: "55px" }}>
+            <p className="eyebrow">BIDDING ACTIVITY</p>
+            <h2
+              style={{
+                fontFamily: "var(--font-display)",
+                marginTop: "10px",
+              }}
+            >
+              Bid history
+            </h2>
+
+            {bids.length === 0 ? (
+              <p className="hero-description">
+                No bids have been placed yet.
+              </p>
+            ) : (
+              <div style={{ marginTop: "25px" }}>
+                {bids.map((bid) => (
+                  <div
+                    key={bid.id}
+                    className="card-footer"
+                    style={{ paddingBlock: "18px" }}
+                  >
+                    <div>
+                      <p style={{ fontWeight: 600 }}>
+                        {bid.bidder_username}
+                      </p>
+                      <p className="price-label">
+                        {formatDate(bid.created_at)}
+                      </p>
+                    </div>
+
+                    <p className="price">
+                      {formatPrice(bid.amount)}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </section>
+      </main>
+    </div>
+  );
+}
+
+export default AuctionDetails;
