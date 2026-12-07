@@ -1,11 +1,17 @@
 
+require("dotenv").config();
+
 const request = require("supertest");
 const app = require("../dist/app.js").default;
 const pool = require("../dist/config/db.js").default;
+const { generateToken } = require("../dist/utils/jwt.js");
 
 let sellerId;
 let bidderId;
 let auctionId;
+
+let sellerToken;
+let bidderToken;
 
 describe("Auction API", () => {
     beforeAll(async () => {
@@ -39,6 +45,23 @@ describe("Auction API", () => {
 
         bidderId = bidder.rows[0].id;
 
+        // Generate JWTs for authenticated test users
+        sellerToken = generateToken(sellerId);
+        bidderToken = generateToken(bidderId);
+
+        const jwt = require("jsonwebtoken");
+
+        console.log("JWT secret length:", process.env.JWT_SECRET?.length);
+        console.log("Seller token exists:", !!sellerToken);
+
+        try {
+            console.log(
+                "JWT verification:",
+                jwt.verify(sellerToken, process.env.JWT_SECRET)
+            );
+        } catch (error) {
+            console.log("JWT verification error:", error.message);
+        }
         const auction = await pool.query(
             `INSERT INTO auctions
                 (seller_id, title, starting_price, current_price,
@@ -56,21 +79,25 @@ describe("Auction API", () => {
         await pool.end();
     });
 
+    // -----------------------------------------
+    // AUCTION CREATION
+    // -----------------------------------------
+
     test("creates an auction successfully", async () => {
         const startTime = new Date(Date.now() + 60_000).toISOString();
         const endTime = new Date(Date.now() + 3_600_000).toISOString();
 
         const response = await request(app)
             .post("/api/auctions")
+            .set("Authorization", `Bearer ${sellerToken}`)
             .send({
-                sellerId,
                 title: "Test Gaming Laptop",
                 description: "A laptop created during testing",
                 startingPrice: 25000,
                 startTime,
                 endTime
             });
-
+            console.log("Auction response:", response.status, response.body);
         expect(response.status).toBe(201);
         expect(response.body.success).toBe(true);
         expect(response.body.auction.title).toBe("Test Gaming Laptop");
@@ -81,8 +108,8 @@ describe("Auction API", () => {
     test("rejects invalid auction details", async () => {
         const response = await request(app)
             .post("/api/auctions")
+            .set("Authorization", `Bearer ${sellerToken}`)
             .send({
-                sellerId,
                 title: "",
                 startingPrice: -100,
                 startTime: "invalid-date",
@@ -93,14 +120,52 @@ describe("Auction API", () => {
         expect(response.body.success).toBe(false);
     });
 
+    test("rejects auction creation without authentication", async () => {
+        const response = await request(app)
+            .post("/api/auctions")
+            .send({
+                title: "Unauthorized Auction",
+                startingPrice: 1000,
+                startTime: new Date(Date.now() + 60_000).toISOString(),
+                endTime: new Date(Date.now() + 3_600_000).toISOString()
+            });
+
+        expect(response.status).toBe(401);
+    });
+
+    test("uses authenticated user as auction seller instead of body sellerId", async () => {
+        const startTime = new Date(Date.now() + 60_000).toISOString();
+        const endTime = new Date(Date.now() + 3_600_000).toISOString();
+
+        const response = await request(app)
+            .post("/api/auctions")
+            .set("Authorization", `Bearer ${sellerToken}`)
+            .send({
+                sellerId: bidderId,
+                title: "Identity Security Test",
+                startingPrice: 5000,
+                startTime,
+                endTime
+            });
+
+        expect(response.status).toBe(201);
+
+        const result = await pool.query(
+            "SELECT seller_id FROM auctions WHERE title = $1",
+            ["Identity Security Test"]
+        );
+
+        expect(result.rows[0].seller_id).toBe(sellerId);
+    });
+
     test("fetches the list of auctions", async () => {
         const startTime = new Date(Date.now() + 60_000).toISOString();
         const endTime = new Date(Date.now() + 3_600_000).toISOString();
 
         await request(app)
             .post("/api/auctions")
+            .set("Authorization", `Bearer ${sellerToken}`)
             .send({
-                sellerId,
                 title: "Test Auction",
                 startingPrice: 5000,
                 startTime,
@@ -121,8 +186,8 @@ describe("Auction API", () => {
 
         await request(app)
             .post("/api/auctions")
+            .set("Authorization", `Bearer ${sellerToken}`)
             .send({
-                sellerId,
                 title: "Database Persistence Test",
                 startingPrice: 10000,
                 startTime,
@@ -138,11 +203,15 @@ describe("Auction API", () => {
         expect(result.rows[0].seller_id).toBe(sellerId);
     });
 
+    // -----------------------------------------
+    // BIDDING
+    // -----------------------------------------
+
     test("accepts a valid bid", async () => {
         const response = await request(app)
             .post(`/api/auctions/${auctionId}/bids`)
+            .set("Authorization", `Bearer ${bidderToken}`)
             .send({
-                bidderId,
                 amount: 25100
             });
 
@@ -158,11 +227,21 @@ describe("Auction API", () => {
         expect(Number(result.rows[0].current_price)).toBe(25100);
     });
 
-    test("rejects a bid below the minimum increment", async () => {
+    test("rejects bidding without authentication", async () => {
         const response = await request(app)
             .post(`/api/auctions/${auctionId}/bids`)
             .send({
-                bidderId,
+                amount: 25100
+            });
+
+        expect(response.status).toBe(401);
+    });
+
+    test("rejects a bid below the minimum increment", async () => {
+        const response = await request(app)
+            .post(`/api/auctions/${auctionId}/bids`)
+            .set("Authorization", `Bearer ${bidderToken}`)
+            .send({
                 amount: 25050
             });
 
@@ -173,8 +252,8 @@ describe("Auction API", () => {
     test("prevents the seller from bidding on their own auction", async () => {
         const response = await request(app)
             .post(`/api/auctions/${auctionId}/bids`)
+            .set("Authorization", `Bearer ${sellerToken}`)
             .send({
-                bidderId: sellerId,
                 amount: 25100
             });
 
@@ -187,8 +266,8 @@ describe("Auction API", () => {
     test("rejects bids on nonexistent auctions", async () => {
         const response = await request(app)
             .post("/api/auctions/99999/bids")
+            .set("Authorization", `Bearer ${bidderToken}`)
             .send({
-                bidderId,
                 amount: 25100
             });
 
@@ -199,8 +278,8 @@ describe("Auction API", () => {
     test("rejects malformed auction IDs", async () => {
         const response = await request(app)
             .post("/api/auctions/abc/bids")
+            .set("Authorization", `Bearer ${bidderToken}`)
             .send({
-                bidderId,
                 amount: 25100
             });
 
@@ -218,8 +297,8 @@ describe("Auction API", () => {
 
         const response = await request(app)
             .post(`/api/auctions/${auctionId}/bids`)
+            .set("Authorization", `Bearer ${bidderToken}`)
             .send({
-                bidderId,
                 amount: 25100
             });
 
@@ -235,15 +314,18 @@ describe("Auction API", () => {
         );
 
         const secondBidderId = secondBidder.rows[0].id;
+        const secondBidderToken = generateToken(secondBidderId);
 
         const bidRequests = [
             request(app)
                 .post(`/api/auctions/${auctionId}/bids`)
-                .send({ bidderId, amount: 25100 }),
+                .set("Authorization", `Bearer ${bidderToken}`)
+                .send({ amount: 25100 }),
 
             request(app)
                 .post(`/api/auctions/${auctionId}/bids`)
-                .send({ bidderId: secondBidderId, amount: 25100 })
+                .set("Authorization", `Bearer ${secondBidderToken}`)
+                .send({ amount: 25100 })
         ];
 
         const responses = await Promise.all(bidRequests);
@@ -260,7 +342,7 @@ describe("Auction API", () => {
         expect(rejectedBids).toHaveLength(1);
 
         const result = await pool.query(
-            `SELECT current_price FROM auctions WHERE id = $1`,
+            "SELECT current_price FROM auctions WHERE id = $1",
             [auctionId]
         );
 
@@ -275,10 +357,12 @@ describe("Auction API", () => {
     });
 
     test("rejects bids from nonexistent bidders", async () => {
+        const nonexistentBidderToken = generateToken(99999);
+
         const response = await request(app)
             .post(`/api/auctions/${auctionId}/bids`)
+            .set("Authorization", `Bearer ${nonexistentBidderToken}`)
             .send({
-                bidderId: 99999,
                 amount: 25100
             });
 
@@ -286,16 +370,23 @@ describe("Auction API", () => {
         expect(response.body.message).toBe("Bidder not found");
     });
 
-    test("rejects malformed bidder IDs", async () => {
+    test("ignores bidderId supplied in request body", async () => {
         const response = await request(app)
             .post(`/api/auctions/${auctionId}/bids`)
+            .set("Authorization", `Bearer ${bidderToken}`)
             .send({
-                bidderId: "abc",
+                bidderId: sellerId,
                 amount: 25100
             });
 
-        expect(response.status).toBe(400);
-        expect(response.body.message).toBe("Invalid bid details");
+        expect(response.status).toBe(201);
+
+        const result = await pool.query(
+            "SELECT bidder_id FROM bids WHERE auction_id = $1",
+            [auctionId]
+        );
+
+        expect(result.rows[0].bidder_id).toBe(bidderId);
     });
 
     test.each([
@@ -306,8 +397,8 @@ describe("Auction API", () => {
     ])("rejects invalid bid amount: %p", async (amount) => {
         const response = await request(app)
             .post(`/api/auctions/${auctionId}/bids`)
+            .set("Authorization", `Bearer ${bidderToken}`)
             .send({
-                bidderId,
                 amount
             });
 
@@ -318,8 +409,8 @@ describe("Auction API", () => {
     test("rejected bids do not change the auction current price", async () => {
         const response = await request(app)
             .post(`/api/auctions/${auctionId}/bids`)
+            .set("Authorization", `Bearer ${bidderToken}`)
             .send({
-                bidderId,
                 amount: 20000
             });
 
@@ -351,8 +442,8 @@ describe("Auction API", () => {
 
         const response = await request(app)
             .post(`/api/auctions/${auctionId}/bids`)
+            .set("Authorization", `Bearer ${bidderToken}`)
             .send({
-                bidderId,
                 amount: 25100
             });
 

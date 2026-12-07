@@ -4,7 +4,6 @@ import type { PoolClient } from "pg";
 import type { Server } from "socket.io";
 
 interface CreateAuctionRequest {
-    sellerId: number;
     title: string;
     description?: string;
     startingPrice: number;
@@ -13,7 +12,6 @@ interface CreateAuctionRequest {
 }
 
 interface PlaceBidRequest {
-    bidderId: number;
     amount: number;
 }
 
@@ -160,16 +158,24 @@ export async function createAuction(
 ): Promise<void> {
     try {
         const {
-            sellerId,
             title,
             description,
             startingPrice,
             startTime,
             endTime
         } = req.body;
+        console.log("CONTROLLER USER:", req.user);
+        const sellerId = req.user?.userId;
+
+        if (!sellerId) {
+            res.status(401).json({
+                success: false,
+                message: "Authentication required"
+            });
+            return;
+        }
 
         if (
-            !Number.isInteger(sellerId) ||
             typeof title !== "string" ||
             !title.trim() ||
             title.length > 150 ||
@@ -178,9 +184,7 @@ export async function createAuction(
             !Number.isFinite(startingPrice) ||
             startingPrice <= 0 ||
             typeof startTime !== "string" ||
-            typeof endTime !== "string"  ||
-            !Number.isInteger(sellerId) ||
-            sellerId <= 0 
+            typeof endTime !== "string"
         ) {
             res.status(400).json({
                 success: false,
@@ -256,13 +260,20 @@ export async function placeBid(
 
     try {
         const auctionId = Number(req.params.id);
-        const { bidderId, amount } = req.body;
+        const { amount } = req.body;
+        const bidderId = req.user?.userId;
+
+        if (!bidderId) {
+            res.status(401).json({
+                success: false,
+                message: "Authentication required"
+            });
+            return;
+        }
 
         if (
             !Number.isInteger(auctionId) ||
             auctionId <= 0 ||
-            !Number.isInteger(bidderId) ||
-            bidderId <= 0 ||
             typeof amount !== "number" ||
             !Number.isSafeInteger(amount) ||
             amount <= 0

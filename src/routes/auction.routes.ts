@@ -1,3 +1,4 @@
+
 import { Router } from "express";
 import {
     getAuctions,
@@ -7,13 +8,17 @@ import {
     getAuctionBids
 } from "../controllers/auction.controller.js";
 
+import { authenticateToken } from "../middleware/auth.middleware.js";
+
 const router = Router();
 
+// Public routes
 router.get("/", getAuctions);
 router.get("/:id", getAuctionById);
 router.get("/:id/bids", getAuctionBids);
-router.post("/", createAuction);
-router.post("/:id/bids", placeBid);
 
+// Protected routes
+router.post("/", authenticateToken, createAuction);
+router.post("/:id/bids", authenticateToken, placeBid);
 
 export default router;
