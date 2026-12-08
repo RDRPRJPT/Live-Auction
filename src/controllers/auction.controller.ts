@@ -15,12 +15,28 @@ interface PlaceBidRequest {
     amount: number;
 }
 
+async function syncAuctionStatuses(): Promise<void> {
+    await pool.query(`
+        UPDATE auctions
+        SET status = CASE
+            WHEN NOW() < start_time THEN 'scheduled'
+            WHEN NOW() >= end_time THEN 'ended'
+            ELSE 'active'
+        END
+        WHERE status IS DISTINCT FROM CASE
+            WHEN NOW() < start_time THEN 'scheduled'
+            WHEN NOW() >= end_time THEN 'ended'
+            ELSE 'active'
+        END
+    `);
+}
 
 export async function getAuctions(
     req: Request,
     res: Response
 ): Promise<void> {
     try {
+        await syncAuctionStatuses();
         const result = await pool.query(
             `SELECT
                 a.*,
@@ -51,6 +67,7 @@ export async function getAuctionById(
     res: Response
 ): Promise<void> {
     try {
+        await syncAuctionStatuses();
         const auctionId = Number(req.params.id);
 
         if (!Number.isInteger(auctionId) || auctionId <= 0) {
@@ -100,6 +117,7 @@ export async function getAuctionBids(
     res: Response
 ): Promise<void> {
     try {
+        await syncAuctionStatuses();
         const auctionId = Number(req.params.id);
 
         if (!Number.isInteger(auctionId) || auctionId <= 0) {
@@ -164,7 +182,6 @@ export async function createAuction(
             startTime,
             endTime
         } = req.body;
-        console.log("CONTROLLER USER:", req.user);
         const sellerId = req.user?.userId;
 
         if (!sellerId) {
@@ -284,7 +301,7 @@ export async function placeBid(
             });
             return;
         }
-
+        await syncAuctionStatuses();
         client = await pool.connect();
 
         await client.query("BEGIN");
@@ -327,17 +344,7 @@ export async function placeBid(
             return;
         }
 
-        if (auction.status !== "active") {
-            await client.query("ROLLBACK");
-            transactionStarted = false;
-
-            res.status(400).json({
-                success: false,
-                message: "Auction is not active"
-            });
-            return;
-        }
-
+        
         const now = new Date();
 
         if (new Date(auction.start_time) > now) {
@@ -361,6 +368,18 @@ export async function placeBid(
             });
             return;
         }
+
+        if (auction.status !== "active") {
+            await client.query("ROLLBACK");
+            transactionStarted = false;
+
+            res.status(400).json({
+                success: false,
+                message: "Auction is not active"
+            });
+            return;
+        }
+
 
         if (Number(auction.seller_id) === bidderId) {
             await client.query("ROLLBACK");

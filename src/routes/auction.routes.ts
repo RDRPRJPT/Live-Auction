@@ -1,11 +1,12 @@
 
 import { Router } from "express";
+
 import {
     getAuctions,
     getAuctionById,
     createAuction,
     placeBid,
-    getAuctionBids
+    getAuctionBids,
 } from "../controllers/auction.controller.js";
 
 import { authenticateToken } from "../middleware/auth.middleware.js";
