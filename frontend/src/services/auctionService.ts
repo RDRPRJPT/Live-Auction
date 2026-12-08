@@ -1,90 +1,128 @@
-import type { Auction } from "../types/auction";
-import type { Bid } from "../types/auction";
+
+import type { Auction, Bid } from "../types/auction";
+import { getToken } from "./authService";
 
 interface AuctionsResponse {
-  success: boolean;
-  auctions: Auction[];
-  message?: string;
+    success: boolean;
+    auctions: Auction[];
+    message?: string;
+}
+
+interface CreateAuctionInput {
+    title: string;
+    description?: string;
+    startingPrice: number;
+    startTime: string;
+    endTime: string;
+}
+
+function getAuthHeaders(): HeadersInit {
+    const token = getToken();
+
+    if (!token) {
+        throw new Error("Please log in to continue");
+    }
+
+    return {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+    };
 }
 
 export async function fetchAuctions(): Promise<Auction[]> {
-  const response = await fetch("/api/auctions");
+    const response = await fetch("/api/auctions");
 
-  if (!response.ok) {
-    throw new Error(`Request failed with status ${response.status}`);
-  }
+    if (!response.ok) {
+        throw new Error(`Request failed with status ${response.status}`);
+    }
 
-  const data: AuctionsResponse = await response.json();
+    const data: AuctionsResponse = await response.json();
 
-  if (!data.success) {
-    throw new Error(data.message ?? "Could not fetch auctions");
-  }
+    if (!data.success) {
+        throw new Error(data.message ?? "Could not fetch auctions");
+    }
 
-  return data.auctions;
+    return data.auctions;
 }
 
 export async function fetchAuctionById(id: number): Promise<Auction> {
-  const response = await fetch(`/api/auctions/${id}`);
+    const response = await fetch(`/api/auctions/${id}`);
 
-  if (!response.ok) {
-    throw new Error("Failed to fetch auction details");
-  }
+    if (!response.ok) {
+        throw new Error("Failed to fetch auction details");
+    }
 
-  const data: {
-    success: boolean;
-    auction: Auction;
-    message?: string;
-  } = await response.json();
+    const data: {
+        success: boolean;
+        auction: Auction;
+        message?: string;
+    } = await response.json();
 
-  if (!data.success) {
-    throw new Error(data.message ?? "Failed to fetch auction details");
-  }
+    if (!data.success) {
+        throw new Error(data.message ?? "Failed to fetch auction details");
+    }
 
-  return data.auction;
+    return data.auction;
 }
 
 export async function fetchAuctionBids(id: number): Promise<Bid[]> {
-  const response = await fetch(`/api/auctions/${id}/bids`);
+    const response = await fetch(`/api/auctions/${id}/bids`);
 
-  if (!response.ok) {
-    throw new Error("Failed to fetch bid history");
-  }
+    if (!response.ok) {
+        throw new Error("Failed to fetch bid history");
+    }
 
-  const data: {
-    success: boolean;
-    bids: Bid[];
-    message?: string;
-  } = await response.json();
+    const data: {
+        success: boolean;
+        bids: Bid[];
+        message?: string;
+    } = await response.json();
 
-  if (!data.success) {
-    throw new Error(data.message ?? "Failed to fetch bid history");
-  }
+    if (!data.success) {
+        throw new Error(data.message ?? "Failed to fetch bid history");
+    }
 
-  return data.bids;
+    return data.bids;
+}
+
+export async function createAuction(
+    auction: CreateAuctionInput
+): Promise<Auction> {
+    const response = await fetch("/api/auctions", {
+        method: "POST",
+        headers: getAuthHeaders(),
+        body: JSON.stringify(auction),
+    });
+
+    const data: {
+        success: boolean;
+        auction?: Auction;
+        message?: string;
+    } = await response.json();
+
+    if (!response.ok || !data.success || !data.auction) {
+        throw new Error(data.message ?? "Failed to create auction");
+    }
+
+    return data.auction;
 }
 
 export async function placeBid(
-  auctionId: number,
-  bidderId: number,
-  amount: number
+    auctionId: number,
+    amount: number
 ): Promise<void> {
-  const response = await fetch(`/api/auctions/${auctionId}/bids`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      bidderId,
-      amount,
-    }),
-  });
+    const response = await fetch(`/api/auctions/${auctionId}/bids`, {
+        method: "POST",
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ amount }),
+    });
 
-  const data: {
-    success: boolean;
-    message?: string;
-  } = await response.json();
+    const data: {
+        success: boolean;
+        message?: string;
+    } = await response.json();
 
-  if (!response.ok || !data.success) {
-    throw new Error(data.message ?? "Failed to place bid");
-  }
+    if (!response.ok || !data.success) {
+        throw new Error(data.message ?? "Failed to place bid");
+    }
 }

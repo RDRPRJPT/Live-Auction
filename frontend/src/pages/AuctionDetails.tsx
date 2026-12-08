@@ -10,9 +10,8 @@ import {
   placeBid,
 } from "../services/auctionService";
 
+import { useAuth } from "../context/AuthContext";
 import type { Auction, Bid } from "../types/auction";
-
-const TEMPORARY_BIDDER_ID = 2;
 
 function formatPrice(price: string | number): string {
   return new Intl.NumberFormat("en-IN", {
@@ -34,6 +33,7 @@ function formatDate(dateString: string): string {
 
 function AuctionDetails() {
   const { id } = useParams<{ id: string }>();
+  const { user, loading: authLoading, logout } = useAuth();
 
   const [auction, setAuction] = useState<Auction | null>(null);
   const [bids, setBids] = useState<Bid[]>([]);
@@ -73,9 +73,10 @@ function AuctionDetails() {
     loadAuctionDetails();
   }, [id]);
 
+  // Join the auction's Socket.IO room.
   useEffect(() => {
     if (!id || !/^\d+$/.test(id) || Number(id) <= 0) {
-        return;
+      return;
     }
 
     const auctionId = Number(id);
@@ -83,40 +84,48 @@ function AuctionDetails() {
     socket.emit("joinAuction", auctionId);
 
     return () => {
-        socket.emit("leaveAuction", auctionId);
+      socket.emit("leaveAuction", auctionId);
     };
-}, [id]);
-    useEffect(() => {
-        async function handleNewBid() {
-            if (!id || !/^\d+$/.test(id)) {
-            return;
-            }
+  }, [id]);
 
-            try {
-            const auctionId = Number(id);
+  // Refresh auction information whenever a new bid arrives.
+  useEffect(() => {
+    async function handleNewBid() {
+      if (!id || !/^\d+$/.test(id)) {
+        return;
+      }
 
-            const [updatedAuction, updatedBids] = await Promise.all([
-                fetchAuctionById(auctionId),
-                fetchAuctionBids(auctionId),
-            ]);
+      try {
+        const auctionId = Number(id);
 
-            setAuction(updatedAuction);
-            setBids(updatedBids);
-            } catch (error) {
-            console.error("Failed to refresh auction after new bid:", error);
-            }
-        }
+        const [updatedAuction, updatedBids] = await Promise.all([
+          fetchAuctionById(auctionId),
+          fetchAuctionBids(auctionId),
+        ]);
 
-        socket.on("newBid", handleNewBid);
+        setAuction(updatedAuction);
+        setBids(updatedBids);
+      } catch (err) {
+        console.error("Failed to refresh auction after new bid:", err);
+      }
+    }
 
-        return () => {
-            socket.off("newBid", handleNewBid);
-        };
-        }, [id]);
+    socket.on("newBid", handleNewBid);
+
+    return () => {
+      socket.off("newBid", handleNewBid);
+    };
+  }, [id]);
+
   async function handlePlaceBid(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
     if (!auction || !id) return;
+
+    if (!user) {
+      setBidError("Please log in before placing a bid.");
+      return;
+    }
 
     setBidError("");
     setBidSuccess("");
@@ -134,7 +143,8 @@ function AuctionDetails() {
     try {
       setSubmitting(true);
 
-      await placeBid(Number(id), TEMPORARY_BIDDER_ID, amount);
+      // The backend identifies the bidder using the JWT.
+      await placeBid(Number(id), amount);
 
       const [updatedAuction, updatedBids] = await Promise.all([
         fetchAuctionById(Number(id)),
@@ -154,10 +164,12 @@ function AuctionDetails() {
     }
   }
 
-  if (loading) {
+  if (loading || authLoading) {
     return (
       <main className="page-container">
-        <p className="hero-description">Loading auction details...</p>
+        <p className="hero-description">
+          Loading auction details...
+        </p>
       </main>
     );
   }
@@ -180,8 +192,13 @@ function AuctionDetails() {
   }
 
   const minimumBid = Number(auction.current_price) + 100;
-  const isSeller = auction.seller_id === TEMPORARY_BIDDER_ID;
-  const canBid = auction.status === "active" && !isSeller;
+
+  const isSeller =
+    user !== null && Number(auction.seller_id) === user.id;
+
+  const isActive = auction.status === "active";
+
+  const canBid = Boolean(user) && isActive && !isSeller;
 
   return (
     <div className="app">
@@ -190,9 +207,41 @@ function AuctionDetails() {
           BID<span>.</span>HOUSE
         </Link>
 
-        <Link to="/" className="text-link">
-          ← Back to auctions
-        </Link>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "18px",
+          }}
+        >
+          <Link to="/" className="text-link">
+            ← Back to auctions
+          </Link>
+
+          {user ? (
+            <>
+              <span className="text-link">
+                {user.username}
+              </span>
+              <button
+                type="button"
+                className="text-link"
+                onClick={logout}
+              >
+                Logout
+              </button>
+            </>
+          ) : (
+            <>
+              <Link to="/login" className="text-link">
+                Login
+              </Link>
+              <Link to="/register" className="text-link">
+                Register
+              </Link>
+            </>
+          )}
+        </div>
       </nav>
 
       <main className="page-container">
@@ -255,6 +304,7 @@ function AuctionDetails() {
 
           <section style={{ marginTop: "45px" }}>
             <p className="eyebrow">PLACE YOUR BID</p>
+
             <h2
               style={{
                 fontFamily: "var(--font-display)",
@@ -272,7 +322,10 @@ function AuctionDetails() {
                   maxWidth: "480px",
                 }}
               >
-                <p className="price-label" style={{ marginBottom: "10px" }}>
+                <p
+                  className="price-label"
+                  style={{ marginBottom: "10px" }}
+                >
                   Minimum bid: {formatPrice(minimumBid)}
                 </p>
 
@@ -281,7 +334,9 @@ function AuctionDetails() {
                   min={minimumBid}
                   step="1"
                   value={bidAmount}
-                  onChange={(event) => setBidAmount(event.target.value)}
+                  onChange={(event) =>
+                    setBidAmount(event.target.value)
+                  }
                   placeholder="Enter your bid amount"
                   disabled={submitting}
                   required
@@ -325,15 +380,26 @@ function AuctionDetails() {
               </form>
             ) : (
               <p className="hero-description" style={{ marginTop: "15px" }}>
-                {isSeller
-                  ? "You cannot bid on your own auction."
-                  : "Bidding is unavailable because this auction is not active."}
+                {!user ? (
+                  <>
+                    Please{" "}
+                    <Link to="/login" className="text-link">
+                      log in
+                    </Link>{" "}
+                    to place a bid.
+                  </>
+                ) : isSeller ? (
+                  "You cannot bid on your own auction."
+                ) : (
+                  "Bidding is unavailable because this auction is not active."
+                )}
               </p>
             )}
           </section>
 
           <section style={{ marginTop: "55px" }}>
             <p className="eyebrow">BIDDING ACTIVITY</p>
+
             <h2
               style={{
                 fontFamily: "var(--font-display)",
