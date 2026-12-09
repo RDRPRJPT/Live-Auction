@@ -1,3 +1,4 @@
+
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
@@ -31,6 +32,25 @@ function formatDate(dateString: string): string {
   });
 }
 
+function formatCountdown(milliseconds: number): string {
+  if (milliseconds <= 0) return "00:00:00";
+
+  const totalSeconds = Math.floor(milliseconds / 1000);
+
+  const days = Math.floor(totalSeconds / 86400);
+  const hours = Math.floor((totalSeconds % 86400) / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+
+  const time = [
+    String(hours).padStart(2, "0"),
+    String(minutes).padStart(2, "0"),
+    String(seconds).padStart(2, "0"),
+  ].join(":");
+
+  return days > 0 ? `${days}d ${time}` : time;
+}
+
 function AuctionDetails() {
   const { id } = useParams<{ id: string }>();
   const { user, loading: authLoading, logout } = useAuth();
@@ -45,7 +65,21 @@ function AuctionDetails() {
   const [bidError, setBidError] = useState("");
   const [bidSuccess, setBidSuccess] = useState("");
 
+  const [currentTime, setCurrentTime] = useState(Date.now());
+
+  // Update the local clock every second.
   useEffect(() => {
+    const timer = window.setInterval(() => {
+      setCurrentTime(Date.now());
+    }, 1000);
+
+    return () => window.clearInterval(timer);
+  }, []);
+
+  // Load auction and bidding information.
+  useEffect(() => {
+    let cancelled = false;
+
     async function loadAuctionDetails() {
       try {
         if (!id || !/^\d+$/.test(id) || Number(id) <= 0) {
@@ -59,18 +93,28 @@ function AuctionDetails() {
           fetchAuctionBids(auctionId),
         ]);
 
-        setAuction(auctionData);
-        setBids(bidData);
+        if (!cancelled) {
+          setAuction(auctionData);
+          setBids(bidData);
+        }
       } catch (err) {
-        setError(
-          err instanceof Error ? err.message : "Something went wrong."
-        );
+        if (!cancelled) {
+          setError(
+            err instanceof Error ? err.message : "Something went wrong."
+          );
+        }
       } finally {
-        setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
     }
 
     loadAuctionDetails();
+
+    return () => {
+      cancelled = true;
+    };
   }, [id]);
 
   // Join the auction's Socket.IO room.
@@ -91,9 +135,7 @@ function AuctionDetails() {
   // Refresh auction information whenever a new bid arrives.
   useEffect(() => {
     async function handleNewBid() {
-      if (!id || !/^\d+$/.test(id)) {
-        return;
-      }
+      if (!id || !/^\d+$/.test(id)) return;
 
       try {
         const auctionId = Number(id);
@@ -116,6 +158,22 @@ function AuctionDetails() {
       socket.off("newBid", handleNewBid);
     };
   }, [id]);
+
+  // Refresh backend status periodically.
+  useEffect(() => {
+    if (!id || !auction) return;
+
+    const refreshInterval = window.setInterval(async () => {
+      try {
+        const updatedAuction = await fetchAuctionById(Number(id));
+        setAuction(updatedAuction);
+      } catch (err) {
+        console.error("Failed to refresh auction status:", err);
+      }
+    }, 10000);
+
+    return () => window.clearInterval(refreshInterval);
+  }, [id, auction?.id]);
 
   async function handlePlaceBid(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -143,7 +201,6 @@ function AuctionDetails() {
     try {
       setSubmitting(true);
 
-      // The backend identifies the bidder using the JWT.
       await placeBid(Number(id), amount);
 
       const [updatedAuction, updatedBids] = await Promise.all([
@@ -167,9 +224,7 @@ function AuctionDetails() {
   if (loading || authLoading) {
     return (
       <main className="page-container">
-        <p className="hero-description">
-          Loading auction details...
-        </p>
+        <p className="hero-description">Loading auction details...</p>
       </main>
     );
   }
@@ -196,9 +251,24 @@ function AuctionDetails() {
   const isSeller =
     user !== null && Number(auction.seller_id) === user.id;
 
-  const isActive = auction.status === "active";
+  const startTime = new Date(auction.start_time).getTime();
+  const endTime = new Date(auction.end_time).getTime();
+
+  const isScheduled =
+    auction.status === "scheduled" && currentTime < startTime;
+
+  const isActive =
+    auction.status === "active" &&
+    currentTime >= startTime &&
+    currentTime < endTime;
+
+  const isEnded =
+    auction.status === "ended" || currentTime >= endTime;
 
   const canBid = Boolean(user) && isActive && !isSeller;
+
+  const countdownTarget = isScheduled ? startTime : endTime;
+  const countdown = formatCountdown(countdownTarget - currentTime);
 
   return (
     <div className="app">
@@ -220,9 +290,7 @@ function AuctionDetails() {
 
           {user ? (
             <>
-              <span className="text-link">
-                {user.username}
-              </span>
+              <span className="text-link">{user.username}</span>
               <button
                 type="button"
                 className="text-link"
@@ -262,8 +330,37 @@ function AuctionDetails() {
                 <span>Auction #{auction.id}</span>
                 <span className="live-indicator">
                   <i />
-                  {auction.status}
+                  {isEnded ? "Ended" : isScheduled ? "Upcoming" : "Live"}
                 </span>
+              </div>
+
+              <div style={{ margin: "28px 0" }}>
+                <p className="price-label">
+                  {isScheduled
+                    ? "AUCTION STARTS IN"
+                    : isEnded
+                      ? "AUCTION CLOSED"
+                      : "TIME REMAINING"}
+                </p>
+
+                <h2
+                  style={{
+                    fontFamily: "var(--font-display)",
+                    fontSize: "clamp(30px, 5vw, 48px)",
+                    marginTop: "10px",
+                    fontVariantNumeric: "tabular-nums",
+                  }}
+                >
+                  {isEnded ? "00:00:00" : countdown}
+                </h2>
+
+                <p className="hero-description" style={{ marginTop: "8px" }}>
+                  {isScheduled
+                    ? `Starts ${formatDate(auction.start_time)}`
+                    : isEnded
+                      ? "This auction has ended. Bidding is closed."
+                      : "Place your bids before the timer runs out."}
+                </p>
               </div>
 
               <div className="card-footer">
@@ -334,9 +431,7 @@ function AuctionDetails() {
                   min={minimumBid}
                   step="1"
                   value={bidAmount}
-                  onChange={(event) =>
-                    setBidAmount(event.target.value)
-                  }
+                  onChange={(event) => setBidAmount(event.target.value)}
                   placeholder="Enter your bid amount"
                   disabled={submitting}
                   required
@@ -390,8 +485,12 @@ function AuctionDetails() {
                   </>
                 ) : isSeller ? (
                   "You cannot bid on your own auction."
+                ) : isScheduled ? (
+                  "Bidding will become available when the auction starts."
+                ) : isEnded ? (
+                  "This auction has ended. Bidding is closed."
                 ) : (
-                  "Bidding is unavailable because this auction is not active."
+                  "Bidding is currently unavailable."
                 )}
               </p>
             )}
@@ -430,9 +529,7 @@ function AuctionDetails() {
                       </p>
                     </div>
 
-                    <p className="price">
-                      {formatPrice(bid.amount)}
-                    </p>
+                    <p className="price">{formatPrice(bid.amount)}</p>
                   </div>
                 ))}
               </div>
