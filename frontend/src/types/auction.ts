@@ -1,3 +1,8 @@
+export interface HighestBidder {
+  username: string;
+  amount: string | number;
+}
+
 export interface Auction {
   id: number;
   seller_id: number;
@@ -10,6 +15,7 @@ export interface Auction {
   status: "scheduled" | "active" | "ended" | "cancelled";
   created_at: string;
   bid_count: number;
+  highest_bidder: HighestBidder | null;
 }
 
 export interface Bid {

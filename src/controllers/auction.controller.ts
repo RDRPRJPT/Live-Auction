@@ -62,6 +62,7 @@ export async function getAuctions(
 }
 
 
+
 export async function getAuctionById(
     req: Request<{ id: string }>,
     res: Response
@@ -81,7 +82,19 @@ export async function getAuctionById(
         const result = await pool.query(
             `SELECT
                 a.*,
-                COUNT(b.id)::int AS bid_count
+                COUNT(b.id)::int AS bid_count,
+                (
+                    SELECT json_build_object(
+                        'username', u.username,
+                        'amount', highest_bid.amount
+                    )
+                    FROM bids highest_bid
+                    JOIN users u ON u.id = highest_bid.bidder_id
+                    WHERE highest_bid.auction_id = a.id
+                    ORDER BY highest_bid.amount DESC,
+                             highest_bid.created_at DESC
+                    LIMIT 1
+                ) AS highest_bidder
              FROM auctions a
              LEFT JOIN bids b ON a.id = b.auction_id
              WHERE a.id = $1
@@ -111,6 +124,7 @@ export async function getAuctionById(
         });
     }
 }
+
 
 export async function getAuctionBids(
     req: Request<{ id: string }>,

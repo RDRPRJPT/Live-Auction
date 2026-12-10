@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
@@ -392,7 +391,29 @@ function AuctionDetails() {
                   </p>
                 </div>
               </div>
+              <div className="card-footer">
+              <div>
+                <p className="price-label">
+                  {isEnded ? "Winning bidder" : "Current leader"}
+                </p>
 
+                <p className="price">
+                  {auction.highest_bidder?.username ?? "No bids yet"}
+                </p>
+              </div>
+
+              <div>
+                <p className="price-label">
+                  {isEnded ? "Winning bid" : "Leading bid"}
+                </p>
+
+                <p className="price">
+                  {auction.highest_bidder
+                    ? formatPrice(auction.highest_bidder.amount)
+                    : "—"}
+                </p>
+              </div>
+            </div>
               <p className="hero-description">
                 Seller ID: {auction.seller_id}
               </p>
