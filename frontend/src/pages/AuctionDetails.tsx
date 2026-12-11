@@ -360,23 +360,37 @@ function AuctionDetails() {
                       ? "This auction has ended. Bidding is closed."
                       : "Place your bids before the timer runs out."}
                 </p>
-              </div>
-
+              </div>          
               <div className="card-footer">
                 <div>
-                  <p className="price-label">Starting price</p>
+                  <p className="price-label">
+                    {isEnded ? "Winning bidder" : "Current leader"}
+                  </p>
+
                   <p className="price">
-                    {formatPrice(auction.starting_price)}
+                    {isEnded
+                      ? auction.winner?.username ?? "No winner declared"
+                      : auction.highest_bidder?.username ?? "No bids yet"}
                   </p>
                 </div>
 
                 <div>
-                  <p className="price-label">Current bid</p>
+                  <p className="price-label">
+                    {isEnded ? "Winning bid" : "Leading bid"}
+                  </p>
+
                   <p className="price">
-                    {formatPrice(auction.current_price)}
+                    {isEnded
+                      ? auction.winner
+                        ? formatPrice(auction.current_price)
+                        : "—"
+                      : auction.highest_bidder
+                        ? formatPrice(auction.highest_bidder.amount)
+                        : "—"}
                   </p>
                 </div>
               </div>
+
 
               <div className="card-footer">
                 <div>

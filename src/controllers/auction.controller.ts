@@ -15,21 +15,57 @@ interface PlaceBidRequest {
     amount: number;
 }
 
+
+
 async function syncAuctionStatuses(): Promise<void> {
-    await pool.query(`
-        UPDATE auctions
-        SET status = CASE
-            WHEN NOW() < start_time THEN 'scheduled'
-            WHEN NOW() >= end_time THEN 'ended'
-            ELSE 'active'
-        END
-        WHERE status IS DISTINCT FROM CASE
-            WHEN NOW() < start_time THEN 'scheduled'
-            WHEN NOW() >= end_time THEN 'ended'
-            ELSE 'active'
-        END
-    `);
+    const client = await pool.connect();
+
+    try {
+        await client.query("BEGIN");
+
+        // Finalize every expired, non-cancelled auction exactly once.
+        await client.query(`
+            UPDATE auctions a
+            SET
+                status = 'ended',
+                winner_id = (
+                    SELECT b.bidder_id
+                    FROM bids b
+                    WHERE b.auction_id = a.id
+                    ORDER BY b.amount DESC, b.created_at ASC, b.id ASC
+                    LIMIT 1
+                )
+            WHERE a.status NOT IN ('ended', 'cancelled')
+              AND a.end_time <= NOW()
+        `);
+
+        // Update auctions that have not started yet.
+        await client.query(`
+            UPDATE auctions
+            SET status = 'scheduled'
+            WHERE status NOT IN ('ended', 'cancelled')
+              AND start_time > NOW()
+        `);
+
+        // Activate currently running auctions.
+        await client.query(`
+            UPDATE auctions
+            SET status = 'active'
+            WHERE status NOT IN ('ended', 'cancelled')
+              AND start_time <= NOW()
+              AND end_time > NOW()
+        `);
+
+        await client.query("COMMIT");
+    } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+    } finally {
+        client.release();
+    }
 }
+
+
 
 export async function getAuctions(
     req: Request,
@@ -63,12 +99,14 @@ export async function getAuctions(
 
 
 
+
 export async function getAuctionById(
     req: Request<{ id: string }>,
     res: Response
 ): Promise<void> {
     try {
         await syncAuctionStatuses();
+
         const auctionId = Number(req.params.id);
 
         if (!Number.isInteger(auctionId) || auctionId <= 0) {
@@ -83,6 +121,7 @@ export async function getAuctionById(
             `SELECT
                 a.*,
                 COUNT(b.id)::int AS bid_count,
+
                 (
                     SELECT json_build_object(
                         'username', u.username,
@@ -94,11 +133,21 @@ export async function getAuctionById(
                     ORDER BY highest_bid.amount DESC,
                              highest_bid.created_at DESC
                     LIMIT 1
-                ) AS highest_bidder
-             FROM auctions a
-             LEFT JOIN bids b ON a.id = b.auction_id
-             WHERE a.id = $1
-             GROUP BY a.id`,
+                ) AS highest_bidder,
+
+                (
+                    SELECT json_build_object(
+                        'id', winner.id,
+                        'username', winner.username
+                    )
+                    FROM users winner
+                    WHERE winner.id = a.winner_id
+                ) AS winner
+
+            FROM auctions a
+            LEFT JOIN bids b ON a.id = b.auction_id
+            WHERE a.id = $1
+            GROUP BY a.id`,
             [auctionId]
         );
 

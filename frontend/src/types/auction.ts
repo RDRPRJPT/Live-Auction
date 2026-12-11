@@ -1,6 +1,12 @@
+
 export interface HighestBidder {
   username: string;
   amount: string | number;
+}
+
+export interface Winner {
+  id: number;
+  username: string;
 }
 
 export interface Auction {
@@ -16,6 +22,8 @@ export interface Auction {
   created_at: string;
   bid_count: number;
   highest_bidder: HighestBidder | null;
+  winner_id: number | null;
+  winner: Winner | null;
 }
 
 export interface Bid {
