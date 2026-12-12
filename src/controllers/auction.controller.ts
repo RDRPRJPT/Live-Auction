@@ -2,6 +2,7 @@ import { Request, Response } from "express";
 import pool from "../config/db.js";
 import type { PoolClient } from "pg";
 import type { Server } from "socket.io";
+import { syncAuctionStatuses } from "../services/auction.lifecycle.js";
 
 interface CreateAuctionRequest {
     title: string;
@@ -15,64 +16,14 @@ interface PlaceBidRequest {
     amount: number;
 }
 
-
-
-async function syncAuctionStatuses(): Promise<void> {
-    const client = await pool.connect();
-
-    try {
-        await client.query("BEGIN");
-
-        // Finalize every expired, non-cancelled auction exactly once.
-        await client.query(`
-            UPDATE auctions a
-            SET
-                status = 'ended',
-                winner_id = (
-                    SELECT b.bidder_id
-                    FROM bids b
-                    WHERE b.auction_id = a.id
-                    ORDER BY b.amount DESC, b.created_at ASC, b.id ASC
-                    LIMIT 1
-                )
-            WHERE a.status NOT IN ('ended', 'cancelled')
-              AND a.end_time <= NOW()
-        `);
-
-        // Update auctions that have not started yet.
-        await client.query(`
-            UPDATE auctions
-            SET status = 'scheduled'
-            WHERE status NOT IN ('ended', 'cancelled')
-              AND start_time > NOW()
-        `);
-
-        // Activate currently running auctions.
-        await client.query(`
-            UPDATE auctions
-            SET status = 'active'
-            WHERE status NOT IN ('ended', 'cancelled')
-              AND start_time <= NOW()
-              AND end_time > NOW()
-        `);
-
-        await client.query("COMMIT");
-    } catch (error) {
-        await client.query("ROLLBACK");
-        throw error;
-    } finally {
-        client.release();
-    }
-}
-
-
-
 export async function getAuctions(
     req: Request,
     res: Response
 ): Promise<void> {
     try {
-        await syncAuctionStatuses();
+        await syncAuctionStatuses(
+            req.app.get("io") as Server | undefined
+        );
         const result = await pool.query(
             `SELECT
                 a.*,
@@ -105,8 +56,9 @@ export async function getAuctionById(
     res: Response
 ): Promise<void> {
     try {
-        await syncAuctionStatuses();
-
+        await syncAuctionStatuses(
+            req.app.get("io") as Server | undefined
+        );
         const auctionId = Number(req.params.id);
 
         if (!Number.isInteger(auctionId) || auctionId <= 0) {
@@ -180,7 +132,9 @@ export async function getAuctionBids(
     res: Response
 ): Promise<void> {
     try {
-        await syncAuctionStatuses();
+        await syncAuctionStatuses(
+            req.app.get("io") as Server | undefined
+        );
         const auctionId = Number(req.params.id);
 
         if (!Number.isInteger(auctionId) || auctionId <= 0) {
@@ -364,7 +318,9 @@ export async function placeBid(
             });
             return;
         }
-        await syncAuctionStatuses();
+        await syncAuctionStatuses(
+            req.app.get("io") as Server | undefined
+        );
         client = await pool.connect();
 
         await client.query("BEGIN");

@@ -63,6 +63,7 @@ function AuctionDetails() {
   const [submitting, setSubmitting] = useState(false);
   const [bidError, setBidError] = useState("");
   const [bidSuccess, setBidSuccess] = useState("");
+  const [auctionEndedNotice, setAuctionEndedNotice] = useState(false);
 
   const [currentTime, setCurrentTime] = useState(Date.now());
 
@@ -131,9 +132,9 @@ function AuctionDetails() {
     };
   }, [id]);
 
-  // Refresh auction information whenever a new bid arrives.
+  // Refresh auction information when bids arrive or an auction ends.
   useEffect(() => {
-    async function handleNewBid() {
+    async function refreshAuctionData() {
       if (!id || !/^\d+$/.test(id)) return;
 
       try {
@@ -147,14 +148,25 @@ function AuctionDetails() {
         setAuction(updatedAuction);
         setBids(updatedBids);
       } catch (err) {
-        console.error("Failed to refresh auction after new bid:", err);
+        console.error("Failed to refresh auction:", err);
       }
     }
 
+    function handleNewBid() {
+      void refreshAuctionData();
+    }
+
+    function handleAuctionEnded() {
+      setAuctionEndedNotice(true);
+      void refreshAuctionData();
+    }
+
     socket.on("newBid", handleNewBid);
+    socket.on("auctionEnded", handleAuctionEnded);
 
     return () => {
       socket.off("newBid", handleNewBid);
+      socket.off("auctionEnded", handleAuctionEnded);
     };
   }, [id]);
 
@@ -360,7 +372,14 @@ function AuctionDetails() {
                       ? "This auction has ended. Bidding is closed."
                       : "Place your bids before the timer runs out."}
                 </p>
-              </div>          
+
+                {auctionEndedNotice && (
+                  <p role="status" className="hero-description">
+                    This auction has officially ended. The winner has been declared.
+                  </p>
+                )}
+              </div>
+
               <div className="card-footer">
                 <div>
                   <p className="price-label">
@@ -391,7 +410,6 @@ function AuctionDetails() {
                 </div>
               </div>
 
-
               <div className="card-footer">
                 <div>
                   <p className="price-label">Total bids</p>
@@ -400,34 +418,10 @@ function AuctionDetails() {
 
                 <div>
                   <p className="price-label">Auction ends</p>
-                  <p className="price">
-                    {formatDate(auction.end_time)}
-                  </p>
+                  <p className="price">{formatDate(auction.end_time)}</p>
                 </div>
               </div>
-              <div className="card-footer">
-              <div>
-                <p className="price-label">
-                  {isEnded ? "Winning bidder" : "Current leader"}
-                </p>
 
-                <p className="price">
-                  {auction.highest_bidder?.username ?? "No bids yet"}
-                </p>
-              </div>
-
-              <div>
-                <p className="price-label">
-                  {isEnded ? "Winning bid" : "Leading bid"}
-                </p>
-
-                <p className="price">
-                  {auction.highest_bidder
-                    ? formatPrice(auction.highest_bidder.amount)
-                    : "—"}
-                </p>
-              </div>
-            </div>
               <p className="hero-description">
                 Seller ID: {auction.seller_id}
               </p>

@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import { Server } from "socket.io";
-
+import { startAuctionScheduler } from "./services/auction.scheduler.js";
 import app from "./app.js";
 import pool from "./config/db.js";
 
@@ -54,10 +54,11 @@ async function startServer() {
         await pool.query("SELECT NOW()");
 
         console.log("PostgreSQL connected successfully!");
-
+        startAuctionScheduler(io);
         httpServer.listen(PORT, () => {
             console.log(`Live Auction API running on port ${PORT}`);
         });
+        
     } catch (error) {
         console.error("Database connection failed:", error);
         process.exit(1);
