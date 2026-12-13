@@ -1,4 +1,3 @@
-
 require("dotenv").config();
 
 const request = require("supertest");
@@ -45,7 +44,6 @@ describe("Auction API", () => {
 
         bidderId = bidder.rows[0].id;
 
-        // Generate JWTs for authenticated test users
         sellerToken = generateToken(sellerId);
         bidderToken = generateToken(bidderId);
 
@@ -62,6 +60,7 @@ describe("Auction API", () => {
         } catch (error) {
             console.log("JWT verification error:", error.message);
         }
+
         const auction = await pool.query(
             `INSERT INTO auctions
                 (seller_id, title, starting_price, current_price,
@@ -97,7 +96,9 @@ describe("Auction API", () => {
                 startTime,
                 endTime
             });
-            console.log("Auction response:", response.status, response.body);
+
+        console.log("Auction response:", response.status, response.body);
+
         expect(response.status).toBe(201);
         expect(response.body.success).toBe(true);
         expect(response.body.auction.title).toBe("Test Gaming Laptop");
@@ -115,6 +116,26 @@ describe("Auction API", () => {
                 startTime: "invalid-date",
                 endTime: "invalid-date"
             });
+
+        expect(response.status).toBe(400);
+        expect(response.body.success).toBe(false);
+    });
+
+    test("rejects auction creation with an empty request body", async () => {
+        const response = await request(app)
+            .post("/api/auctions")
+            .set("Authorization", `Bearer ${sellerToken}`)
+            .send({});
+
+        expect(response.status).toBe(400);
+        expect(response.body.success).toBe(false);
+    });
+
+    test("rejects auction creation with a non-object request body", async () => {
+        const response = await request(app)
+            .post("/api/auctions")
+            .set("Authorization", `Bearer ${sellerToken}`)
+            .send(null);
 
         expect(response.status).toBe(400);
         expect(response.body.success).toBe(false);
@@ -203,6 +224,30 @@ describe("Auction API", () => {
         expect(result.rows[0].seller_id).toBe(sellerId);
     });
 
+    test.each(["abc", "-1", "1.5"])(
+        "rejects invalid auction ID in GET /api/auctions/%s",
+        async (invalidId) => {
+            const response = await request(app)
+                .get(`/api/auctions/${invalidId}`);
+
+            expect(response.status).toBe(400);
+            expect(response.body.success).toBe(false);
+            expect(response.body.message).toBe("Invalid auction ID");
+        }
+    );
+
+    test.each(["abc", "-1", "1.5"])(
+        "rejects invalid auction ID when fetching bids: %s",
+        async (invalidId) => {
+            const response = await request(app)
+                .get(`/api/auctions/${invalidId}/bids`);
+
+            expect(response.status).toBe(400);
+            expect(response.body.success).toBe(false);
+            expect(response.body.message).toBe("Invalid auction ID");
+        }
+    );
+
     // -----------------------------------------
     // BIDDING
     // -----------------------------------------
@@ -248,6 +293,42 @@ describe("Auction API", () => {
         expect(response.status).toBe(400);
         expect(response.body.success).toBe(false);
     });
+
+    test("rejects a bid with an empty request body", async () => {
+        const response = await request(app)
+            .post(`/api/auctions/${auctionId}/bids`)
+            .set("Authorization", `Bearer ${bidderToken}`)
+            .send({});
+
+        expect(response.status).toBe(400);
+        expect(response.body.success).toBe(false);
+        expect(response.body.message).toBe("Invalid bid details");
+    });
+
+    test("rejects a bid with a non-object request body", async () => {
+        const response = await request(app)
+            .post(`/api/auctions/${auctionId}/bids`)
+            .set("Authorization", `Bearer ${bidderToken}`)
+            .send(null);
+
+        expect(response.status).toBe(400);
+        expect(response.body.success).toBe(false);
+        expect(response.body.message).toBe("Invalid bid details");
+    });
+
+    test.each(["abc", "-1", "1.5"])(
+        "rejects malformed auction ID when placing a bid: %s",
+        async (invalidId) => {
+            const response = await request(app)
+                .post(`/api/auctions/${invalidId}/bids`)
+                .set("Authorization", `Bearer ${bidderToken}`)
+                .send({ amount: 25100 });
+
+            expect(response.status).toBe(400);
+            expect(response.body.success).toBe(false);
+            expect(response.body.message).toBe("Invalid bid details");
+        }
+    );
 
     test("prevents the seller from bidding on their own auction", async () => {
         const response = await request(app)

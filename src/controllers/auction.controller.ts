@@ -1,3 +1,4 @@
+
 import { Request, Response } from "express";
 import pool from "../config/db.js";
 import type { PoolClient } from "pg";
@@ -16,6 +17,47 @@ interface PlaceBidRequest {
     amount: number;
 }
 
+const MAX_NUMERIC_12_2 = 9999999999.99;
+const MAX_DESCRIPTION_LENGTH = 5000;
+
+// Validate that request bodies are plain objects, not null or arrays.
+function isValidRequestBody(
+    body: unknown
+): body is Record<string, unknown> {
+    return (
+        typeof body === "object" &&
+        body !== null &&
+        !Array.isArray(body)
+    );
+}
+
+// Accept only positive, safe integer IDs.
+// Rejects decimals, negatives, zero, whitespace and exponent notation.
+function parsePositiveId(value: string | undefined): number | null {
+    if (!value || !/^[1-9]\d*$/.test(value)) {
+        return null;
+    }
+
+    const id = Number(value);
+
+    return Number.isSafeInteger(id) ? id : null;
+}
+
+// Validate positive numeric(12,2) values.
+function isValidPrice(value: unknown): value is number {
+    return (
+        typeof value === "number" &&
+        Number.isFinite(value) &&
+        value > 0 &&
+        value <= MAX_NUMERIC_12_2 &&
+        Math.abs(value * 100 - Math.round(value * 100)) < 0.0000001
+    );
+}
+
+// --------------------------------------------------
+// GET ALL AUCTIONS
+// --------------------------------------------------
+
 export async function getAuctions(
     req: Request,
     res: Response
@@ -24,6 +66,7 @@ export async function getAuctions(
         await syncAuctionStatuses(
             req.app.get("io") as Server | undefined
         );
+
         const result = await pool.query(
             `SELECT
                 a.*,
@@ -38,6 +81,7 @@ export async function getAuctions(
             success: true,
             auctions: result.rows
         });
+
     } catch (error) {
         console.error("Failed to fetch auctions:", error);
 
@@ -48,26 +92,28 @@ export async function getAuctions(
     }
 }
 
-
-
+// --------------------------------------------------
+// GET AUCTION BY ID
+// --------------------------------------------------
 
 export async function getAuctionById(
     req: Request<{ id: string }>,
     res: Response
 ): Promise<void> {
     try {
-        await syncAuctionStatuses(
-            req.app.get("io") as Server | undefined
-        );
-        const auctionId = Number(req.params.id);
+        const auctionId = parsePositiveId(req.params.id);
 
-        if (!Number.isInteger(auctionId) || auctionId <= 0) {
+        if (auctionId === null) {
             res.status(400).json({
                 success: false,
                 message: "Invalid auction ID"
             });
             return;
         }
+
+        await syncAuctionStatuses(
+            req.app.get("io") as Server | undefined
+        );
 
         const result = await pool.query(
             `SELECT
@@ -96,10 +142,10 @@ export async function getAuctionById(
                     WHERE winner.id = a.winner_id
                 ) AS winner
 
-            FROM auctions a
-            LEFT JOIN bids b ON a.id = b.auction_id
-            WHERE a.id = $1
-            GROUP BY a.id`,
+             FROM auctions a
+             LEFT JOIN bids b ON a.id = b.auction_id
+             WHERE a.id = $1
+             GROUP BY a.id`,
             [auctionId]
         );
 
@@ -126,24 +172,28 @@ export async function getAuctionById(
     }
 }
 
+// --------------------------------------------------
+// GET BIDS FOR AN AUCTION
+// --------------------------------------------------
 
 export async function getAuctionBids(
     req: Request<{ id: string }>,
     res: Response
 ): Promise<void> {
     try {
-        await syncAuctionStatuses(
-            req.app.get("io") as Server | undefined
-        );
-        const auctionId = Number(req.params.id);
+        const auctionId = parsePositiveId(req.params.id);
 
-        if (!Number.isInteger(auctionId) || auctionId <= 0) {
+        if (auctionId === null) {
             res.status(400).json({
                 success: false,
                 message: "Invalid auction ID"
             });
             return;
         }
+
+        await syncAuctionStatuses(
+            req.app.get("io") as Server | undefined
+        );
 
         const auctionResult = await pool.query(
             "SELECT id FROM auctions WHERE id = $1",
@@ -186,19 +236,15 @@ export async function getAuctionBids(
     }
 }
 
+// --------------------------------------------------
+// CREATE AUCTION
+// --------------------------------------------------
 
 export async function createAuction(
     req: Request<{}, {}, CreateAuctionRequest>,
     res: Response
 ): Promise<void> {
     try {
-        const {
-            title,
-            description,
-            startingPrice,
-            startTime,
-            endTime
-        } = req.body;
         const sellerId = req.user?.userId;
 
         if (!sellerId) {
@@ -209,16 +255,44 @@ export async function createAuction(
             return;
         }
 
+        const body: unknown = req.body;
+
+        if (!isValidRequestBody(body)) {
+            res.status(400).json({
+                success: false,
+                message: "Invalid request body"
+            });
+            return;
+        }
+
+        const {
+            title,
+            description,
+            startingPrice,
+            startTime,
+            endTime
+        } = body;
+
         if (
             typeof title !== "string" ||
             !title.trim() ||
-            title.length > 150 ||
-            (description !== undefined && typeof description !== "string") ||
-            typeof startingPrice !== "number" ||
-            !Number.isFinite(startingPrice) ||
-            startingPrice <= 0 ||
+            title.trim().length > 150 ||
+
+            (
+                description !== undefined &&
+                (
+                    typeof description !== "string" ||
+                    description.length > MAX_DESCRIPTION_LENGTH
+                )
+            ) ||
+
+            !isValidPrice(startingPrice) ||
+
             typeof startTime !== "string" ||
-            typeof endTime !== "string"
+            !startTime.trim() ||
+
+            typeof endTime !== "string" ||
+            !endTime.trim()
         ) {
             res.status(400).json({
                 success: false,
@@ -241,6 +315,7 @@ export async function createAuction(
             });
             return;
         }
+
         const sellerResult = await pool.query(
             "SELECT id FROM users WHERE id = $1",
             [sellerId]
@@ -253,6 +328,7 @@ export async function createAuction(
             });
             return;
         }
+
         const result = await pool.query(
             `INSERT INTO auctions
                 (seller_id, title, description, starting_price,
@@ -262,7 +338,7 @@ export async function createAuction(
             [
                 sellerId,
                 title.trim(),
-                description ?? null,
+                description === undefined ? null : description,
                 startingPrice,
                 start.toISOString(),
                 end.toISOString()
@@ -285,6 +361,10 @@ export async function createAuction(
     }
 }
 
+// --------------------------------------------------
+// PLACE BID
+// --------------------------------------------------
+
 export async function placeBid(
     req: Request<{ id: string }, {}, PlaceBidRequest>,
     res: Response
@@ -293,8 +373,7 @@ export async function placeBid(
     let transactionStarted = false;
 
     try {
-        const auctionId = Number(req.params.id);
-        const { amount } = req.body;
+        const auctionId = parsePositiveId(req.params.id);
         const bidderId = req.user?.userId;
 
         if (!bidderId) {
@@ -305,12 +384,31 @@ export async function placeBid(
             return;
         }
 
+        if (auctionId === null) {
+            res.status(400).json({
+                success: false,
+                message: "Invalid bid details"
+            });
+            return;
+        }
+
+        const body: unknown = req.body;
+
+        if (!isValidRequestBody(body)) {
+            res.status(400).json({
+                success: false,
+                message: "Invalid bid details"
+            });
+            return;
+        }
+
+        const { amount } = body;
+
         if (
-            !Number.isInteger(auctionId) ||
-            auctionId <= 0 ||
             typeof amount !== "number" ||
             !Number.isSafeInteger(amount) ||
-            amount <= 0
+            amount <= 0 ||
+            amount > MAX_NUMERIC_12_2
         ) {
             res.status(400).json({
                 success: false,
@@ -318,14 +416,17 @@ export async function placeBid(
             });
             return;
         }
+
         await syncAuctionStatuses(
             req.app.get("io") as Server | undefined
         );
+
         client = await pool.connect();
 
         await client.query("BEGIN");
         transactionStarted = true;
 
+        // Lock the auction row to prevent simultaneous bid conflicts.
         const auctionResult = await client.query(
             `SELECT *
              FROM auctions
@@ -363,7 +464,6 @@ export async function placeBid(
             return;
         }
 
-        
         const now = new Date();
 
         if (new Date(auction.start_time) > now) {
@@ -399,7 +499,6 @@ export async function placeBid(
             return;
         }
 
-
         if (Number(auction.seller_id) === bidderId) {
             await client.query("ROLLBACK");
             transactionStarted = false;
@@ -411,7 +510,22 @@ export async function placeBid(
             return;
         }
 
+        // Minimum bid increment remains ₹100.
         const minimumBid = Number(auction.current_price) + 100;
+
+        if (
+            !Number.isFinite(minimumBid) ||
+            minimumBid > MAX_NUMERIC_12_2
+        ) {
+            await client.query("ROLLBACK");
+            transactionStarted = false;
+
+            res.status(400).json({
+                success: false,
+                message: "Maximum bid limit has been reached"
+            });
+            return;
+        }
 
         if (amount < minimumBid) {
             await client.query("ROLLBACK");
