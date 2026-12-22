@@ -1,9 +1,12 @@
+
 require("dotenv").config();
 
 const request = require("supertest");
 const app = require("../dist/app.js").default;
 const pool = require("../dist/config/db.js").default;
 const { generateToken } = require("../dist/utils/jwt.js");
+const { bidLimiter } = require("../dist/middleware/rateLimit.middleware.js");
+const { ipKeyGenerator } = require("express-rate-limit");
 
 let sellerId;
 let bidderId;
@@ -12,6 +15,11 @@ let auctionId;
 let sellerToken;
 let bidderToken;
 
+const resetBidLimiter = () => {
+    const testIp = "::ffff:127.0.0.1";
+    bidLimiter.resetKey(ipKeyGenerator(testIp));
+};
+
 describe("Auction API", () => {
     beforeAll(async () => {
         const result = await pool.query(
@@ -19,11 +27,15 @@ describe("Auction API", () => {
         );
 
         if (result.rows[0].name !== "live_auction_test") {
-            throw new Error("Tests must only run on live_auction_test");
+            throw new Error(
+                "Tests must only run on live_auction_test"
+            );
         }
     });
 
     beforeEach(async () => {
+        resetBidLimiter();
+
         await pool.query(
             "TRUNCATE bids, auctions, users RESTART IDENTITY CASCADE"
         );
@@ -47,20 +59,6 @@ describe("Auction API", () => {
         sellerToken = generateToken(sellerId);
         bidderToken = generateToken(bidderId);
 
-        const jwt = require("jsonwebtoken");
-
-        console.log("JWT secret length:", process.env.JWT_SECRET?.length);
-        console.log("Seller token exists:", !!sellerToken);
-
-        try {
-            console.log(
-                "JWT verification:",
-                jwt.verify(sellerToken, process.env.JWT_SECRET)
-            );
-        } catch (error) {
-            console.log("JWT verification error:", error.message);
-        }
-
         const auction = await pool.query(
             `INSERT INTO auctions
                 (seller_id, title, starting_price, current_price,
@@ -72,6 +70,10 @@ describe("Auction API", () => {
         );
 
         auctionId = auction.rows[0].id;
+    });
+
+    afterEach(() => {
+        resetBidLimiter();
     });
 
     afterAll(async () => {
@@ -96,8 +98,6 @@ describe("Auction API", () => {
                 startTime,
                 endTime
             });
-
-        console.log("Auction response:", response.status, response.body);
 
         expect(response.status).toBe(201);
         expect(response.body.success).toBe(true);
