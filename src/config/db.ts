@@ -9,20 +9,36 @@ const database = isTest
     ? process.env.TEST_DB_NAME
     : process.env.DB_NAME;
 
-if (!database) {
-    throw new Error(
-        isTest
-            ? "TEST_DB_NAME is missing from environment variables"
-            : "DB_NAME is missing from environment variables"
-    );
+const requiredVariables = {
+    DB_HOST: process.env.DB_HOST,
+    DB_USER: process.env.DB_USER,
+    DB_PASSWORD: process.env.DB_PASSWORD,
+    DATABASE_NAME: database,
+};
+
+for (const [key, value] of Object.entries(requiredVariables)) {
+    if (!value?.trim()) {
+        throw new Error(`${key} is missing from environment variables`);
+    }
+}
+
+const port = Number(process.env.DB_PORT || 5432);
+
+if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error("DB_PORT must be a valid port number");
 }
 
 const pool = new Pool({
     host: process.env.DB_HOST,
-    port: Number(process.env.DB_PORT || 5432),
+    port,
     user: process.env.DB_USER,
     password: process.env.DB_PASSWORD,
-    database
+    database,
+
+    // Connection pool configuration
+    max: 10,
+    idleTimeoutMillis: 30000,
+    connectionTimeoutMillis: 5000,
 });
 
 pool.on("error", (error) => {
