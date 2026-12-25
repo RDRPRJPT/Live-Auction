@@ -1,0 +1,10 @@
+ .gitignore                            |  25 [32m+++[m[31m-[m
+ src/config/cors.ts                    |   2 [32m+[m[31m-[m
+ src/controllers/auction.controller.ts |  16 [32m++[m[31m-[m
+ src/index.ts                          | 161 [32m+++++++++++++++++[m[31m----[m
+ src/middleware/auth.middleware.ts     |   7 [32m+[m[31m-[m
+ src/services/auction.lifecycle.ts     |  14 [32m+[m[31m-[m
+ src/services/auction.scheduler.ts     |  61 [32m++++++[m[31m--[m
+ src/utils/jwt.ts                      |  30 [32m+++[m[31m-[m
+ tests/auction.test.js                 | 259 [32m+++++++++++++++++++++++++++++++++[m[31m-[m
+ 9 files changed, 518 insertions(+), 57 deletions(-)

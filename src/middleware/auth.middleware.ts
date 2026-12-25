@@ -1,3 +1,4 @@
+
 import { Request, Response, NextFunction } from "express";
 import jwt from "jsonwebtoken";
 
@@ -25,7 +26,7 @@ export function authenticateToken(
     const authHeader = req.headers.authorization;
 
     const token = authHeader?.startsWith("Bearer ")
-        ? authHeader.split(" ")[1]
+        ? authHeader.slice(7).trim()
         : undefined;
 
     if (!token) {
@@ -53,10 +54,6 @@ export function authenticateToken(
         req.user = {
             userId: decoded.userId,
         };
-
-        console.log("MIDDLEWARE USER:", req.user);
-
-
 
         next();
     } catch {

@@ -1,3 +1,4 @@
+
 import pool from "../config/db.js";
 import type { Server } from "socket.io";
 
@@ -54,7 +55,7 @@ export async function syncAuctionStatuses(
             io?.to(`auction:${auction.id}`).emit("auctionEnded", {
                 auctionId: auction.id,
                 winnerId: auction.winner_id,
-                finalPrice: auction.current_price
+                finalPrice: auction.current_price,
             });
         }
 
@@ -64,7 +65,16 @@ export async function syncAuctionStatuses(
             );
         }
     } catch (error) {
-        await client.query("ROLLBACK");
+        try {
+            await client.query("ROLLBACK");
+        } catch (rollbackError) {
+            console.error(
+                "Auction lifecycle rollback failed:",
+                rollbackError
+            );
+        }
+
+        // Preserve and propagate the original error.
         throw error;
     } finally {
         client.release();

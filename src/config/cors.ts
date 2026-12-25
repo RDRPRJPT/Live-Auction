@@ -1,4 +1,4 @@
-
+import "dotenv/config";
 import type { CorsOptions } from "cors";
 
 const configuredOrigins = process.env.FRONTEND_URL

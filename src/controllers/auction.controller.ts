@@ -32,7 +32,6 @@ function isValidRequestBody(
 }
 
 // Accept only positive, safe integer IDs.
-// Rejects decimals, negatives, zero, whitespace and exponent notation.
 function parsePositiveId(value: string | undefined): number | null {
     if (!value || !/^[1-9]\d*$/.test(value)) {
         return null;
@@ -538,10 +537,11 @@ export async function placeBid(
             return;
         }
 
+        // Return only the fields required by the application.
         const bidResult = await client.query(
             `INSERT INTO bids (auction_id, bidder_id, amount)
              VALUES ($1, $2, $3)
-             RETURNING *`,
+             RETURNING id, auction_id, bidder_id, amount, created_at`,
             [auctionId, bidderId, amount]
         );
 
@@ -555,12 +555,18 @@ export async function placeBid(
         await client.query("COMMIT");
         transactionStarted = false;
 
-        // Broadcast only after the transaction commits successfully.
+        // Broadcast only explicitly selected public fields after commit.
+        const bid = bidResult.rows[0];
+
         const io = req.app.get("io") as Server | undefined;
 
         io?.to(`auction:${auctionId}`).emit("newBid", {
             bid: {
-                ...bidResult.rows[0],
+                id: bid.id,
+                auction_id: bid.auction_id,
+                bidder_id: bid.bidder_id,
+                amount: bid.amount,
+                created_at: bid.created_at,
                 bidder_username: bidderResult.rows[0].username
             },
             currentPrice: amount
@@ -569,7 +575,7 @@ export async function placeBid(
         res.status(201).json({
             success: true,
             message: "Bid placed successfully",
-            bid: bidResult.rows[0]
+            bid
         });
 
     } catch (error) {
