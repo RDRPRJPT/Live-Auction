@@ -257,3 +257,67 @@ a {
     font-size: 27px;
   }
 }
+/* Improved typography */
+body {
+  font-size: 16px;
+}
+
+button,
+input,
+textarea {
+  font-size: 15px;
+}
+
+@media (min-width: 601px) {
+  .nav-links {
+    font-size: 15px;
+  }
+
+  .hero-description {
+    font-size: 17px;
+  }
+
+  .eyebrow {
+    font-size: 12px;
+  }
+
+  .section-top h2 {
+    font-size: 38px;
+  }
+
+  .card-meta,
+  .price-label,
+  .bid-count {
+    font-size: 13px;
+  }
+
+  .card-content h3 {
+    font-size: 25px;
+  }
+
+  .price {
+    font-size: 22px;
+  }
+
+  .card-button,
+  .primary-button,
+  .signin-button {
+    font-size: 14px;
+  }
+}
+
+@media (max-width: 600px) {
+  .hero-description {
+    font-size: 16px;
+  }
+
+  .card-content h3 {
+    font-size: 23px;
+  }
+
+  .card-meta,
+  .price-label,
+  .bid-count {
+    font-size: 12px;
+  }
+}

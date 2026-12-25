@@ -1,3 +1,4 @@
+
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
@@ -35,7 +36,6 @@ function formatCountdown(milliseconds: number): string {
   if (milliseconds <= 0) return "00:00:00";
 
   const totalSeconds = Math.floor(milliseconds / 1000);
-
   const days = Math.floor(totalSeconds / 86400);
   const hours = Math.floor((totalSeconds % 86400) / 3600);
   const minutes = Math.floor((totalSeconds % 3600) / 60);
@@ -67,7 +67,7 @@ function AuctionDetails() {
 
   const [currentTime, setCurrentTime] = useState(Date.now());
 
-  // Update the local clock every second.
+  // Keep the countdown updated every second.
   useEffect(() => {
     const timer = window.setInterval(() => {
       setCurrentTime(Date.now());
@@ -76,7 +76,7 @@ function AuctionDetails() {
     return () => window.clearInterval(timer);
   }, []);
 
-  // Load auction and bidding information.
+  // Load auction and bid history.
   useEffect(() => {
     let cancelled = false;
 
@@ -132,7 +132,7 @@ function AuctionDetails() {
     };
   }, [id]);
 
-  // Refresh auction information when bids arrive or an auction ends.
+  // Refresh information when bids arrive or the auction ends.
   useEffect(() => {
     async function refreshAuctionData() {
       if (!id || !/^\d+$/.test(id)) return;
@@ -170,7 +170,7 @@ function AuctionDetails() {
     };
   }, [id]);
 
-  // Refresh backend status periodically.
+  // Periodically synchronize auction status with the backend.
   useEffect(() => {
     if (!id || !auction) return;
 
@@ -234,26 +234,32 @@ function AuctionDetails() {
 
   if (loading || authLoading) {
     return (
-      <main className="page-container">
-        <p className="hero-description">Loading auction details...</p>
-      </main>
+      <div className="app">
+        <main className="page-container auction-loading">
+          <p className="eyebrow">BID.HOUSE</p>
+          <h2>Preparing the auction...</h2>
+          <p className="hero-description">
+            Loading auction information.
+          </p>
+        </main>
+      </div>
     );
   }
 
   if (error || !auction) {
     return (
-      <main className="page-container">
-        <section className="auctions-section">
+      <div className="app">
+        <main className="page-container auction-loading">
           <p className="eyebrow">AUCTION DETAILS</p>
           <h2>Unable to load auction</h2>
           <p className="hero-description">
             {error || "Auction not found."}
           </p>
           <Link to="/" className="primary-button">
-            Back to auctions
+            Back to auctions <span>↗</span>
           </Link>
-        </section>
-      </main>
+        </main>
+      </div>
     );
   }
 
@@ -281,6 +287,12 @@ function AuctionDetails() {
   const countdownTarget = isScheduled ? startTime : endTime;
   const countdown = formatCountdown(countdownTarget - currentTime);
 
+  const statusLabel = isEnded
+    ? "Ended"
+    : isScheduled
+      ? "Upcoming"
+      : "Live";
+
   return (
     <div className="app">
       <nav className="navbar">
@@ -288,23 +300,17 @@ function AuctionDetails() {
           BID<span>.</span>HOUSE
         </Link>
 
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "18px",
-          }}
-        >
+        <div className="detail-nav-actions">
           <Link to="/" className="text-link">
             ← Back to auctions
           </Link>
 
           {user ? (
             <>
-              <span className="text-link">{user.username}</span>
+              <span className="detail-username">{user.username}</span>
               <button
                 type="button"
-                className="text-link"
+                className="signin-button"
                 onClick={logout}
               >
                 Logout
@@ -315,7 +321,7 @@ function AuctionDetails() {
               <Link to="/login" className="text-link">
                 Login
               </Link>
-              <Link to="/register" className="text-link">
+              <Link to="/register" className="signin-button">
                 Register
               </Link>
             </>
@@ -323,248 +329,272 @@ function AuctionDetails() {
         </div>
       </nav>
 
-      <main className="page-container">
-        <section className="auctions-section">
-          <p className="eyebrow">
-            LOT {String(auction.id).padStart(3, "0")}
-          </p>
+      <main className="page-container auction-detail-page">
+        <div className="detail-breadcrumb">
+          <Link to="/">Home</Link>
+          <span>/</span>
+          <span>Auctions</span>
+          <span>/</span>
+          <span>Lot {String(auction.id).padStart(3, "0")}</span>
+        </div>
 
-          <h1>{auction.title}</h1>
+        <header className="detail-heading">
+          <div>
+            <p className="eyebrow">
+              LOT {String(auction.id).padStart(3, "0")} · BID.HOUSE COLLECTION
+            </p>
 
-          <p className="hero-description">
-            {auction.description || "No description provided."}
-          </p>
+            <h1>{auction.title}</h1>
 
-          <div className="auction-card" style={{ marginTop: "35px" }}>
-            <div className="card-content">
-              <div className="card-meta">
-                <span>Auction #{auction.id}</span>
-                <span className="live-indicator">
-                  <i />
-                  {isEnded ? "Ended" : isScheduled ? "Upcoming" : "Live"}
+            <p className="detail-description">
+              {auction.description || "No description provided."}
+            </p>
+          </div>
+
+          <span
+            className={`detail-status ${
+              isEnded
+                ? "status-ended"
+                : isScheduled
+                  ? "status-upcoming"
+                  : "status-live"
+            }`}
+          >
+            {isActive && <i />}
+            {statusLabel}
+          </span>
+        </header>
+
+        <div className="detail-layout">
+          <div className="detail-main-column">
+            <section className="detail-panel countdown-panel">
+              <div className="panel-heading">
+                <div>
+                  <p className="eyebrow">
+                    {isScheduled
+                      ? "AUCTION OPENS IN"
+                      : isEnded
+                        ? "AUCTION STATUS"
+                        : "TIME REMAINING"}
+                  </p>
+
+                  <h2 className="countdown-value">
+                    {isEnded ? "Auction closed" : countdown}
+                  </h2>
+                </div>
+
+                <div className="countdown-symbol">
+                  {isEnded ? "✓" : "◷"}
+                </div>
+              </div>
+
+              <p className="panel-description">
+                {isScheduled
+                  ? `Starts ${formatDate(auction.start_time)}`
+                  : isEnded
+                    ? "This auction has ended. Bidding is closed."
+                    : "Time is running. Place your bid before the auction closes."}
+              </p>
+
+              {auctionEndedNotice && (
+                <p className="auction-ended-message" role="status">
+                  This auction has officially ended. The winner has been declared.
+                </p>
+              )}
+            </section>
+
+            <section className="detail-panel auction-info-panel">
+              <p className="eyebrow">AUCTION OVERVIEW</p>
+              <h2>Lot information</h2>
+
+              <div className="detail-info-grid">
+                <div className="detail-info-item">
+                  <span>Starting price</span>
+                  <strong>{formatPrice(auction.starting_price)}</strong>
+                </div>
+
+                <div className="detail-info-item">
+                  <span>Total bids</span>
+                  <strong>{auction.bid_count}</strong>
+                </div>
+
+                <div className="detail-info-item">
+                  <span>Starts</span>
+                  <strong>{formatDate(auction.start_time)}</strong>
+                </div>
+
+                <div className="detail-info-item">
+                  <span>Ends</span>
+                  <strong>{formatDate(auction.end_time)}</strong>
+                </div>
+
+                <div className="detail-info-item">
+                  <span>Seller ID</span>
+                  <strong>#{auction.seller_id}</strong>
+                </div>
+
+                <div className="detail-info-item">
+                  <span>Lot number</span>
+                  <strong>#{String(auction.id).padStart(3, "0")}</strong>
+                </div>
+              </div>
+            </section>
+
+            <section className="detail-panel history-panel">
+              <div className="history-heading">
+                <div>
+                  <p className="eyebrow">BIDDING ACTIVITY</p>
+                  <h2>Bid history</h2>
+                </div>
+
+                <span className="history-count">
+                  {bids.length} {bids.length === 1 ? "bid" : "bids"}
                 </span>
               </div>
 
-              <div style={{ margin: "28px 0" }}>
-                <p className="price-label">
-                  {isScheduled
-                    ? "AUCTION STARTS IN"
-                    : isEnded
-                      ? "AUCTION CLOSED"
-                      : "TIME REMAINING"}
-                </p>
-
-                <h2
-                  style={{
-                    fontFamily: "var(--font-display)",
-                    fontSize: "clamp(30px, 5vw, 48px)",
-                    marginTop: "10px",
-                    fontVariantNumeric: "tabular-nums",
-                  }}
-                >
-                  {isEnded ? "00:00:00" : countdown}
-                </h2>
-
-                <p className="hero-description" style={{ marginTop: "8px" }}>
-                  {isScheduled
-                    ? `Starts ${formatDate(auction.start_time)}`
-                    : isEnded
-                      ? "This auction has ended. Bidding is closed."
-                      : "Place your bids before the timer runs out."}
-                </p>
-
-                {auctionEndedNotice && (
-                  <p role="status" className="hero-description">
-                    This auction has officially ended. The winner has been declared.
-                  </p>
-                )}
-              </div>
-
-              <div className="card-footer">
-                <div>
-                  <p className="price-label">
-                    {isEnded ? "Winning bidder" : "Current leader"}
-                  </p>
-
-                  <p className="price">
-                    {isEnded
-                      ? auction.winner?.username ?? "No winner declared"
-                      : auction.highest_bidder?.username ?? "No bids yet"}
-                  </p>
+              {bids.length === 0 ? (
+                <div className="history-empty">
+                  <span>◷</span>
+                  <p>No bids have been placed yet.</p>
+                  <span>Be the first to make an offer.</span>
                 </div>
+              ) : (
+                <div className="bid-history-list">
+                  {bids.map((bid, index) => (
+                    <article className="bid-history-item" key={bid.id}>
+                      <div className="bid-avatar">
+                        {bid.bidder_username.charAt(0).toUpperCase()}
+                      </div>
 
-                <div>
-                  <p className="price-label">
-                    {isEnded ? "Winning bid" : "Leading bid"}
-                  </p>
+                      <div className="bid-person">
+                        <strong>{bid.bidder_username}</strong>
+                        <span>{formatDate(bid.created_at)}</span>
+                      </div>
 
-                  <p className="price">
-                    {isEnded
-                      ? auction.winner
-                        ? formatPrice(auction.current_price)
-                        : "—"
-                      : auction.highest_bidder
-                        ? formatPrice(auction.highest_bidder.amount)
-                        : "—"}
-                  </p>
+                      <div className="bid-amount">
+                        {formatPrice(bid.amount)}
+                        {index === 0 && (
+                          <span className="highest-bid-label">
+                            Latest bid
+                          </span>
+                        )}
+                      </div>
+                    </article>
+                  ))}
                 </div>
-              </div>
-
-              <div className="card-footer">
-                <div>
-                  <p className="price-label">Total bids</p>
-                  <p className="price">{auction.bid_count}</p>
-                </div>
-
-                <div>
-                  <p className="price-label">Auction ends</p>
-                  <p className="price">{formatDate(auction.end_time)}</p>
-                </div>
-              </div>
-
-              <p className="hero-description">
-                Seller ID: {auction.seller_id}
-              </p>
-            </div>
+              )}
+            </section>
           </div>
 
-          <section style={{ marginTop: "45px" }}>
-            <p className="eyebrow">PLACE YOUR BID</p>
-
-            <h2
-              style={{
-                fontFamily: "var(--font-display)",
-                marginTop: "10px",
-              }}
-            >
-              Make an offer
-            </h2>
-
-            {canBid ? (
-              <form
-                onSubmit={handlePlaceBid}
-                style={{
-                  marginTop: "22px",
-                  maxWidth: "480px",
-                }}
-              >
-                <p
-                  className="price-label"
-                  style={{ marginBottom: "10px" }}
-                >
-                  Minimum bid: {formatPrice(minimumBid)}
-                </p>
-
-                <input
-                  type="number"
-                  min={minimumBid}
-                  step="1"
-                  value={bidAmount}
-                  onChange={(event) => setBidAmount(event.target.value)}
-                  placeholder="Enter your bid amount"
-                  disabled={submitting}
-                  required
-                  style={{
-                    width: "100%",
-                    padding: "15px",
-                    background: "var(--color-surface)",
-                    color: "var(--color-text)",
-                    border: "1px solid var(--color-border)",
-                    borderRadius: "6px",
-                    fontSize: "16px",
-                    marginBottom: "15px",
-                  }}
-                />
-
-                <button
-                  type="submit"
-                  className="primary-button"
-                  disabled={submitting}
-                >
-                  {submitting ? "Placing bid..." : "Place bid"}
-                </button>
-
-                {bidError && (
-                  <p
-                    role="alert"
-                    style={{ color: "#e58b80", marginTop: "15px" }}
-                  >
-                    {bidError}
-                  </p>
-                )}
-
-                {bidSuccess && (
-                  <p
-                    role="status"
-                    style={{ color: "#9cbd91", marginTop: "15px" }}
-                  >
-                    {bidSuccess}
-                  </p>
-                )}
-              </form>
-            ) : (
-              <p className="hero-description" style={{ marginTop: "15px" }}>
-                {!user ? (
-                  <>
-                    Please{" "}
-                    <Link to="/login" className="text-link">
-                      log in
-                    </Link>{" "}
-                    to place a bid.
-                  </>
-                ) : isSeller ? (
-                  "You cannot bid on your own auction."
-                ) : isScheduled ? (
-                  "Bidding will become available when the auction starts."
-                ) : isEnded ? (
-                  "This auction has ended. Bidding is closed."
-                ) : (
-                  "Bidding is currently unavailable."
-                )}
+          <aside className="detail-sidebar">
+            <section className="detail-panel bidding-panel">
+              <p className="eyebrow">
+                {isEnded ? "FINAL RESULT" : "CURRENT BID"}
               </p>
-            )}
-          </section>
 
-          <section style={{ marginTop: "55px" }}>
-            <p className="eyebrow">BIDDING ACTIVITY</p>
-
-            <h2
-              style={{
-                fontFamily: "var(--font-display)",
-                marginTop: "10px",
-              }}
-            >
-              Bid history
-            </h2>
-
-            {bids.length === 0 ? (
-              <p className="hero-description">
-                No bids have been placed yet.
+              <p className="current-bid-value">
+                {formatPrice(auction.current_price)}
               </p>
-            ) : (
-              <div style={{ marginTop: "25px" }}>
-                {bids.map((bid) => (
-                  <div
-                    key={bid.id}
-                    className="card-footer"
-                    style={{ paddingBlock: "18px" }}
-                  >
-                    <div>
-                      <p style={{ fontWeight: 600 }}>
-                        {bid.bidder_username}
-                      </p>
-                      <p className="price-label">
-                        {formatDate(bid.created_at)}
-                      </p>
-                    </div>
 
-                    <p className="price">{formatPrice(bid.amount)}</p>
-                  </div>
-                ))}
+              <div className="leading-bidder">
+                <span>
+                  {isEnded ? "Winning bidder" : "Current leader"}
+                </span>
+                <strong>
+                  {isEnded
+                    ? auction.winner?.username ?? "No winner declared"
+                    : auction.highest_bidder?.username ?? "No bids yet"}
+                </strong>
               </div>
-            )}
-          </section>
-        </section>
+
+              {isEnded && auction.winner && (
+                <div className="winner-note">
+                  Auction completed successfully.
+                </div>
+              )}
+
+              <div className="bidding-divider" />
+
+              <p className="eyebrow">PLACE YOUR BID</p>
+              <h2>Make an offer</h2>
+
+              {canBid ? (
+                <form
+                  className="bid-form"
+                  onSubmit={handlePlaceBid}
+                >
+                  <label htmlFor="bid-amount">
+                    Your bid amount
+                  </label>
+
+                  <input
+                    id="bid-amount"
+                    type="number"
+                    min={minimumBid}
+                    step="1"
+                    value={bidAmount}
+                    onChange={(event) => setBidAmount(event.target.value)}
+                    placeholder="Enter amount in ₹"
+                    disabled={submitting}
+                    required
+                  />
+
+                  <p className="minimum-bid-note">
+                    Minimum bid: <strong>{formatPrice(minimumBid)}</strong>
+                  </p>
+
+                  <button
+                    type="submit"
+                    className="bid-submit-button"
+                    disabled={submitting}
+                  >
+                    {submitting ? "Placing bid..." : "Place your bid"}
+                    {!submitting && <span>↗</span>}
+                  </button>
+
+                  {bidError && (
+                    <p role="alert" className="bid-feedback error">
+                      {bidError}
+                    </p>
+                  )}
+
+                  {bidSuccess && (
+                    <p role="status" className="bid-feedback success">
+                      {bidSuccess}
+                    </p>
+                  )}
+                </form>
+              ) : (
+                <div className="bid-unavailable">
+                  {!user ? (
+                    <>
+                      <p>Please log in to participate in this auction.</p>
+                      <Link to="/login" className="bid-submit-button">
+                        Log in to bid <span>↗</span>
+                      </Link>
+                    </>
+                  ) : isSeller ? (
+                    <p>You cannot bid on your own auction.</p>
+                  ) : isScheduled ? (
+                    <p>Bidding will become available when the auction starts.</p>
+                  ) : isEnded ? (
+                    <p>This auction has ended. Bidding is closed.</p>
+                  ) : (
+                    <p>Bidding is currently unavailable.</p>
+                  )}
+                </div>
+              )}
+            </section>
+
+            <div className="detail-sidebar-note">
+              <span>✦</span>
+              <p>
+                Every bid counts. Follow the activity and stay ahead of the
+                competition.
+              </p>
+            </div>
+          </aside>
+        </div>
       </main>
     </div>
   );

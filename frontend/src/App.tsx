@@ -1,13 +1,10 @@
+
 import { useEffect, useState } from "react";
-import type { FormEvent,CSSProperties } from "react";
+import type { FormEvent } from "react";
 import { Link } from "react-router-dom";
 import "./App.css";
 
-import {
-  createAuction,
-  fetchAuctions,
-} from "./services/auctionService";
-
+import { createAuction, fetchAuctions } from "./services/auctionService";
 import { useAuth } from "./context/AuthContext";
 import type { Auction } from "./types/auction";
 
@@ -15,8 +12,12 @@ function formatPrice(price: string | number): string {
   return new Intl.NumberFormat("en-IN", {
     style: "currency",
     currency: "INR",
-    maximumFractionDigits: 2,
+    maximumFractionDigits: 0,
   }).format(Number(price));
+}
+
+function formatStatus(status: string): string {
+  return status.charAt(0).toUpperCase() + status.slice(1);
 }
 
 function App() {
@@ -54,7 +55,7 @@ function App() {
   }
 
   useEffect(() => {
-    loadAuctions();
+    void loadAuctions();
   }, []);
 
   async function handleCreateAuction(event: FormEvent<HTMLFormElement>) {
@@ -135,7 +136,7 @@ function App() {
   return (
     <div className="app">
       <nav className="navbar">
-        <Link to="/" className="brand">
+        <Link to="/" className="brand" aria-label="BID.HOUSE home">
           BID<span>.</span>HOUSE
         </Link>
 
@@ -145,23 +146,14 @@ function App() {
           <a href="#about">About</a>
         </div>
 
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "16px",
-          }}
-        >
-          {!authLoading && (
-            user ? (
+        <div className="nav-account">
+          {!authLoading &&
+            (user ? (
               <>
-                <span className="text-link">
-                  {user.username}
-                </span>
-
+                <span className="nav-username">{user.username}</span>
                 <button
                   type="button"
-                  className="signin-button"
+                  className="nav-action"
                   onClick={logout}
                 >
                   Logout
@@ -169,228 +161,111 @@ function App() {
               </>
             ) : (
               <>
-                <Link to="/login" className="text-link">
+                <Link to="/login" className="nav-login">
                   Login
                 </Link>
-
-                <Link to="/register" className="signin-button">
+                <Link to="/register" className="nav-action">
                   Register
                 </Link>
               </>
-            )
-          )}
+            ))}
         </div>
       </nav>
 
-      <main className="page-container">
-        <section className="hero">
-          <div>
-            <p className="eyebrow">A different kind of marketplace</p>
+      <main>
+        <section className="hero page-container">
+          <div className="hero-content">
+            <div className="eyebrow">
+              <span className="eyebrow-line" />
+              A different kind of marketplace
+            </div>
 
             <h1>
               Exceptional finds.
               <br />
-              <em>Open to everyone.</em>
+              <span>Open to everyone.</span>
             </h1>
 
             <p className="hero-description">
-              Discover interesting pieces, place your bids, and see where
-              the auction takes you.
+              Discover remarkable pieces, compete for what you love,
+              and experience the excitement of a live auction.
             </p>
 
-            <a href="#auctions" className="primary-button">
-              Explore auctions <span>↗</span>
-            </a>
+            <div className="hero-actions">
+              <a href="#auctions" className="primary-button">
+                Explore collection <span aria-hidden="true">↗</span>
+              </a>
+              <span className="hero-note">Discover. Bid. Own.</span>
+            </div>
           </div>
 
           <aside className="hero-aside">
-            <div className="aside-number">
+            <div className="hero-aside-top">
+              <span className="eyebrow">The marketplace</span>
+            </div>
+
+            <div className="hero-count">
               {auctions.length.toString().padStart(2, "0")}
             </div>
+
             <p>Auctions currently listed</p>
-            <div className="aside-line" />
-            <span>DISCOVER SOMETHING DIFFERENT</span>
-          </aside>
-        </section>
 
-        <section
-          className="auctions-section"
-          style={{ marginBottom: "55px" }}
-        >
-          <div className="section-top">
-            <div>
-              <p className="eyebrow">SELL SOMETHING</p>
-              <h2>Create an auction</h2>
-            </div>
+            <div className="hero-aside-rule" />
 
-            {user ? (
-              <button
-                type="button"
-                className="primary-button"
-                onClick={() => {
-                  setShowCreateForm((current) => !current);
-                  setCreateError("");
-                  setCreateSuccess("");
-                }}
-              >
-                {showCreateForm ? "Close form" : "＋ Create auction"}
-              </button>
-            ) : (
-              <Link to="/login" className="primary-button">
-                Log in to sell
-              </Link>
-            )}
-          </div>
-
-          {createSuccess && (
-            <p
-              role="status"
-              style={{ color: "#9cbd91", marginTop: "20px" }}
-            >
-              {createSuccess}
-            </p>
-          )}
-
-          {showCreateForm && user && (
-            <form
-              onSubmit={handleCreateAuction}
-              style={{
-                maxWidth: "650px",
-                marginTop: "25px",
-                padding: "25px",
-                background: "var(--color-surface)",
-                border: "1px solid var(--color-border)",
-                borderRadius: "8px",
-              }}
-            >
-              <label className="price-label" htmlFor="auction-title">
-                Auction title
-              </label>
-              <input
-                id="auction-title"
-                type="text"
-                value={title}
-                onChange={(event) => setTitle(event.target.value)}
-                placeholder="e.g. Vintage mechanical watch"
-                maxLength={150}
-                required
-                disabled={creating}
-                style={formInputStyle}
-              />
-
-              <label className="price-label" htmlFor="auction-description">
-                Description
-              </label>
-              <textarea
-                id="auction-description"
-                value={description}
-                onChange={(event) => setDescription(event.target.value)}
-                placeholder="Describe the item you're auctioning..."
-                rows={4}
-                disabled={creating}
-                style={{
-                  ...formInputStyle,
-                  resize: "vertical",
-                  fontFamily: "inherit",
-                }}
-              />
-
-              <label className="price-label" htmlFor="starting-price">
-                Starting price (₹)
-              </label>
-              <input
-                id="starting-price"
-                type="number"
-                min="1"
-                step="1"
-                value={startingPrice}
-                onChange={(event) => setStartingPrice(event.target.value)}
-                placeholder="Enter starting price"
-                required
-                disabled={creating}
-                style={formInputStyle}
-              />
-
-              <label className="price-label" htmlFor="start-time">
-                Auction start time
-              </label>
-              <input
-                id="start-time"
-                type="datetime-local"
-                value={startTime}
-                onChange={(event) => setStartTime(event.target.value)}
-                required
-                disabled={creating}
-                style={formInputStyle}
-              />
-
-              <label className="price-label" htmlFor="end-time">
-                Auction end time
-              </label>
-              <input
-                id="end-time"
-                type="datetime-local"
-                value={endTime}
-                onChange={(event) => setEndTime(event.target.value)}
-                required
-                disabled={creating}
-                style={formInputStyle}
-              />
-
-              {createError && (
-                <p
-                  role="alert"
-                  style={{ color: "#e58b80", marginTop: "15px" }}
-                >
-                  {createError}
-                </p>
-              )}
-
-              <button
-                type="submit"
-                className="primary-button"
-                disabled={creating}
-                style={{ marginTop: "10px" }}
-              >
-                {creating ? "Creating auction..." : "Publish auction"}
-              </button>
-            </form>
-          )}
-        </section>
-
-        <section className="auctions-section" id="auctions">
-          <div className="section-top">
-            <div>
-              <p className="eyebrow">THE COLLECTION</p>
-              <h2>Explore auctions</h2>
-            </div>
-
-            <span className="text-link">
-              {auctions.length} listings
+            <span className="hero-aside-caption">
+              SOMETHING WORTH DISCOVERING
             </span>
+          </aside>
+
+          <div className="hero-bottom-label">
+            <span>EST. FOR THE CURIOUS</span>
+            <span>SCROLL TO EXPLORE ↓</span>
+          </div>
+        </section>
+
+        <section className="collection-section page-container" id="auctions">
+          <div className="section-heading">
+            <div>
+              <p className="eyebrow">The collection</p>
+              <h2>Explore auctions<span>.</span></h2>
+              <p className="section-description">
+                Find something special. Make it yours.
+              </p>
+            </div>
+
+            <div className="listing-count">
+              <span>{auctions.length.toString().padStart(2, "0")}</span>
+              <small>LISTINGS</small>
+            </div>
           </div>
 
           {loading && (
-            <p className="hero-description">Loading auctions...</p>
+            <div className="state-panel">
+              <span className="loading-indicator" />
+              <p>Gathering the collection...</p>
+            </div>
           )}
 
           {!loading && error && (
-            <div className="empty-state">
-              <h3>Unable to load auctions</h3>
+            <div className="state-panel error-panel">
+              <p className="eyebrow">Something went wrong</p>
+              <h3>Unable to load auctions.</h3>
               <p>{error}</p>
               <button
-                className="card-button"
-                onClick={loadAuctions}
+                type="button"
+                className="primary-button"
+                onClick={() => void loadAuctions()}
               >
-                Try again <span>↻</span>
+                Try again <span aria-hidden="true">↻</span>
               </button>
             </div>
           )}
 
           {!loading && !error && auctions.length === 0 && (
-            <div className="empty-state">
-              <h3>No auctions yet</h3>
-              <p>New listings will appear here when they are created.</p>
+            <div className="state-panel">
+              <p className="eyebrow">A fresh beginning</p>
+              <h3>No auctions just yet.</h3>
+              <p>Be the first to bring something interesting to the marketplace.</p>
             </div>
           )}
 
@@ -398,26 +273,28 @@ function App() {
             <div className="auction-grid">
               {auctions.map((auction, index) => (
                 <article className="auction-card" key={auction.id}>
-                  <div
-                    className={`product-visual ${
-                      index % 3 === 1
-                        ? "camera"
-                        : index % 3 === 2
-                          ? "watch"
-                          : ""
-                    }`}
-                  >
+                  <div className={`product-visual visual-${index % 4}`}>
                     <span className="product-index">
                       LOT {String(auction.id).padStart(3, "0")}
+                    </span>
+
+                    <div className="visual-art" aria-hidden="true">
+                      <span className="visual-ring" />
+                      <span className="visual-diamond" />
+                      <span className="visual-center" />
+                    </div>
+
+                    <span className="visual-caption">
+                      BID.HOUSE / COLLECTION
                     </span>
                   </div>
 
                   <div className="card-content">
                     <div className="card-meta">
-                      <span>Auction #{auction.id}</span>
-                      <span className="live-indicator">
+                      <span>AUCTION Nº {auction.id}</span>
+                      <span className={`status-label status-${auction.status}`}>
                         <i />
-                        {auction.status}
+                        {formatStatus(auction.status)}
                       </span>
                     </div>
 
@@ -440,7 +317,8 @@ function App() {
                       to={`/auctions/${auction.id}`}
                       className="card-button"
                     >
-                      Auction details <span>↗</span>
+                      <span>View auction</span>
+                      <span aria-hidden="true">↗</span>
                     </Link>
                   </div>
                 </article>
@@ -448,22 +326,211 @@ function App() {
             </div>
           )}
         </section>
+
+        <section className="sell-section page-container">
+          <div className="sell-copy">
+            <p className="eyebrow">Have something worth sharing?</p>
+            <h2>Give it a new story.</h2>
+            <p>
+              List your item, set your starting price, and let the
+              marketplace take it from there.
+            </p>
+          </div>
+
+          <div className="sell-action">
+            {createSuccess && (
+              <p className="success-message" role="status">
+                {createSuccess}
+              </p>
+            )}
+
+            {user ? (
+              <button
+                type="button"
+                className="primary-button"
+                onClick={() => {
+                  setShowCreateForm((current) => !current);
+                  setCreateError("");
+                  setCreateSuccess("");
+                }}
+              >
+                {showCreateForm ? "Close form" : "Create an auction"}
+                <span aria-hidden="true">{showCreateForm ? "−" : "↗"}</span>
+              </button>
+            ) : (
+              <Link to="/login" className="primary-button">
+                Log in to sell <span aria-hidden="true">↗</span>
+              </Link>
+            )}
+          </div>
+        </section>
+
+        {showCreateForm && user && (
+          <section className="create-section page-container">
+            <div className="create-heading">
+              <p className="eyebrow">Seller's studio</p>
+              <h2>Create your auction.</h2>
+              <p>Give your listing the details it deserves.</p>
+            </div>
+
+            <form className="create-form" onSubmit={handleCreateAuction}>
+              <div className="form-field">
+                <label htmlFor="auction-title">Auction title</label>
+                <input
+                  id="auction-title"
+                  type="text"
+                  value={title}
+                  onChange={(event) => setTitle(event.target.value)}
+                  placeholder="e.g. Vintage mechanical watch"
+                  maxLength={150}
+                  required
+                  disabled={creating}
+                />
+              </div>
+
+              <div className="form-field">
+                <label htmlFor="auction-description">Description</label>
+                <textarea
+                  id="auction-description"
+                  value={description}
+                  onChange={(event) => setDescription(event.target.value)}
+                  placeholder="Tell buyers what makes this item special..."
+                  rows={4}
+                  disabled={creating}
+                />
+              </div>
+
+              <div className="form-field">
+                <label htmlFor="starting-price">Starting price (₹)</label>
+                <input
+                  id="starting-price"
+                  type="number"
+                  min="1"
+                  step="1"
+                  value={startingPrice}
+                  onChange={(event) => setStartingPrice(event.target.value)}
+                  placeholder="Enter starting price"
+                  required
+                  disabled={creating}
+                />
+              </div>
+
+              <div className="form-row">
+                <div className="form-field">
+                  <label htmlFor="start-time">Auction start</label>
+                  <input
+                    id="start-time"
+                    type="datetime-local"
+                    value={startTime}
+                    onChange={(event) => setStartTime(event.target.value)}
+                    required
+                    disabled={creating}
+                  />
+                </div>
+
+                <div className="form-field">
+                  <label htmlFor="end-time">Auction end</label>
+                  <input
+                    id="end-time"
+                    type="datetime-local"
+                    value={endTime}
+                    onChange={(event) => setEndTime(event.target.value)}
+                    required
+                    disabled={creating}
+                  />
+                </div>
+              </div>
+
+              {createError && (
+                <p className="form-error" role="alert">
+                  {createError}
+                </p>
+              )}
+
+              <div className="form-actions">
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={() => setShowCreateForm(false)}
+                  disabled={creating}
+                >
+                  Cancel
+                </button>
+
+                <button
+                  type="submit"
+                  className="primary-button"
+                  disabled={creating}
+                >
+                  {creating ? "Publishing..." : "Publish auction"}
+                  <span aria-hidden="true">↗</span>
+                </button>
+              </div>
+            </form>
+          </section>
+        )}
+
+        <section className="info-section page-container" id="how-it-works">
+          <div className="info-intro">
+            <p className="eyebrow">A simpler way to discover</p>
+            <h2>Good finds.<br /><span>Good decisions.</span></h2>
+          </div>
+
+          <div className="info-steps">
+            <article>
+              <span>01</span>
+              <h3>Discover</h3>
+              <p>Explore listings and find the pieces that catch your eye.</p>
+            </article>
+
+            <article>
+              <span>02</span>
+              <h3>Place your bid</h3>
+              <p>Make an offer and follow the action as bids come in.</p>
+            </article>
+
+            <article>
+              <span>03</span>
+              <h3>Take the win</h3>
+              <p>Stay in the lead and see who wins when the auction ends.</p>
+            </article>
+          </div>
+        </section>
       </main>
+
+      <section className="about-section page-container" id="about">
+        <div className="about-content">
+          <p className="eyebrow">A LITTLE ABOUT US</p>
+          <h2>
+            Auctions should be
+            <br />
+            <span>open to everyone.</span>
+          </h2>
+
+          <p>
+            BID.HOUSE is an online auction marketplace built around
+            discovering interesting items, placing competitive bids,
+            and experiencing the excitement of an auction.
+          </p>
+
+          <p>
+            Whether you're here to find something special or give
+            something you own a new home, there's a place for you here.
+          </p>
+        </div>
+      </section>
+
+      <footer className="footer page-container">
+        <Link to="/" className="brand">
+          BID<span>.</span>HOUSE
+        </Link>
+
+        <p>A different kind of marketplace.</p>
+
+        <span>© {new Date().getFullYear()} BID.HOUSE</span>
+      </footer>
     </div>
   );
 }
-
-const formInputStyle: CSSProperties = {
-  display: "block",
-  width: "100%",
-  padding: "14px",
-  marginTop: "8px",
-  marginBottom: "20px",
-  background: "var(--color-background, #171717)",
-  color: "var(--color-text)",
-  border: "1px solid var(--color-border)",
-  borderRadius: "6px",
-  fontSize: "15px",
-};
 
 export default App;
