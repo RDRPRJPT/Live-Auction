@@ -1,4 +1,3 @@
-
 import type { Auction, Bid } from "../types/auction";
 import { getToken } from "./authService";
 
@@ -14,6 +13,7 @@ interface CreateAuctionInput {
     startingPrice: number;
     startTime: string;
     endTime: string;
+    image?: File | null;
 }
 
 function getAuthHeaders(): HeadersInit {
@@ -24,7 +24,6 @@ function getAuthHeaders(): HeadersInit {
     }
 
     return {
-        "Content-Type": "application/json",
         Authorization: `Bearer ${token}`,
     };
 }
@@ -88,10 +87,22 @@ export async function fetchAuctionBids(id: number): Promise<Bid[]> {
 export async function createAuction(
     auction: CreateAuctionInput
 ): Promise<Auction> {
+    const formData = new FormData();
+
+    formData.append("title", auction.title);
+    formData.append("description", auction.description ?? "");
+    formData.append("startingPrice", String(auction.startingPrice));
+    formData.append("startTime", auction.startTime);
+    formData.append("endTime", auction.endTime);
+
+    if (auction.image) {
+        formData.append("image", auction.image);
+    }
+
     const response = await fetch("/api/auctions", {
         method: "POST",
         headers: getAuthHeaders(),
-        body: JSON.stringify(auction),
+        body: formData,
     });
 
     const data: {
@@ -113,7 +124,10 @@ export async function placeBid(
 ): Promise<void> {
     const response = await fetch(`/api/auctions/${auctionId}/bids`, {
         method: "POST",
-        headers: getAuthHeaders(),
+        headers: {
+            ...getAuthHeaders(),
+            "Content-Type": "application/json",
+        },
         body: JSON.stringify({ amount }),
     });
 

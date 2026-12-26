@@ -1,4 +1,4 @@
-
+import cloudinary from "../config/cloudinary.js";
 import { Request, Response } from "express";
 import pool from "../config/db.js";
 import type { PoolClient } from "pg";
@@ -8,7 +8,7 @@ import { syncAuctionStatuses } from "../services/auction.lifecycle.js";
 interface CreateAuctionRequest {
     title: string;
     description?: string;
-    startingPrice: number;
+    startingPrice: number | string;
     startTime: string;
     endTime: string;
 }
@@ -52,7 +52,28 @@ function isValidPrice(value: unknown): value is number {
         Math.abs(value * 100 - Math.round(value * 100)) < 0.0000001
     );
 }
+function uploadAuctionImageToCloudinary(
+    file: Express.Multer.File
+): Promise<string> {
+    return new Promise((resolve, reject) => {
+        const uploadStream = cloudinary.uploader.upload_stream(
+            {
+                folder: "bid-house/auctions",
+                resource_type: "image",
+            },
+            (error, result) => {
+                if (error || !result) {
+                    reject(error ?? new Error("Image upload failed"));
+                    return;
+                }
 
+                resolve(result.secure_url);
+            }
+        );
+
+        uploadStream.end(file.buffer);
+    });
+}
 // --------------------------------------------------
 // GET ALL AUCTIONS
 // --------------------------------------------------
@@ -239,6 +260,7 @@ export async function getAuctionBids(
 // CREATE AUCTION
 // --------------------------------------------------
 
+
 export async function createAuction(
     req: Request<{}, {}, CreateAuctionRequest>,
     res: Response
@@ -249,7 +271,7 @@ export async function createAuction(
         if (!sellerId) {
             res.status(401).json({
                 success: false,
-                message: "Authentication required"
+                message: "Authentication required",
             });
             return;
         }
@@ -259,7 +281,7 @@ export async function createAuction(
         if (!isValidRequestBody(body)) {
             res.status(400).json({
                 success: false,
-                message: "Invalid request body"
+                message: "Invalid request body",
             });
             return;
         }
@@ -269,8 +291,17 @@ export async function createAuction(
             description,
             startingPrice,
             startTime,
-            endTime
+            endTime,
         } = body;
+
+        // Convert multipart form price strings into numbers.
+        const parsedStartingPrice =
+            typeof startingPrice === "number"
+                ? startingPrice
+                : typeof startingPrice === "string" &&
+                    startingPrice.trim() !== ""
+                    ? Number(startingPrice)
+                    : NaN;
 
         if (
             typeof title !== "string" ||
@@ -285,7 +316,7 @@ export async function createAuction(
                 )
             ) ||
 
-            !isValidPrice(startingPrice) ||
+            !isValidPrice(parsedStartingPrice) ||
 
             typeof startTime !== "string" ||
             !startTime.trim() ||
@@ -295,7 +326,7 @@ export async function createAuction(
         ) {
             res.status(400).json({
                 success: false,
-                message: "Invalid auction details"
+                message: "Invalid auction details",
             });
             return;
         }
@@ -310,7 +341,7 @@ export async function createAuction(
         ) {
             res.status(400).json({
                 success: false,
-                message: "Invalid auction dates"
+                message: "Invalid auction dates",
             });
             return;
         }
@@ -323,31 +354,39 @@ export async function createAuction(
         if (sellerResult.rows.length === 0) {
             res.status(404).json({
                 success: false,
-                message: "Seller not found"
+                message: "Seller not found",
             });
             return;
+        }
+
+        // Upload the optional image to Cloudinary.
+        let imageUrl: string | null = null;
+
+        if (req.file) {
+            imageUrl = await uploadAuctionImageToCloudinary(req.file);
         }
 
         const result = await pool.query(
             `INSERT INTO auctions
                 (seller_id, title, description, starting_price,
-                 current_price, start_time, end_time)
-             VALUES ($1, $2, $3, $4, $4, $5, $6)
+                 current_price, start_time, end_time, image_url)
+             VALUES ($1, $2, $3, $4, $4, $5, $6, $7)
              RETURNING *`,
             [
                 sellerId,
                 title.trim(),
                 description === undefined ? null : description,
-                startingPrice,
+                parsedStartingPrice,
                 start.toISOString(),
-                end.toISOString()
+                end.toISOString(),
+                imageUrl,
             ]
         );
 
         res.status(201).json({
             success: true,
             message: "Auction created successfully",
-            auction: result.rows[0]
+            auction: result.rows[0],
         });
 
     } catch (error) {
@@ -355,10 +394,11 @@ export async function createAuction(
 
         res.status(500).json({
             success: false,
-            message: "Failed to create auction"
+            message: "Failed to create auction",
         });
     }
 }
+
 
 // --------------------------------------------------
 // PLACE BID

@@ -367,6 +367,16 @@ function AuctionDetails() {
 
         <div className="detail-layout">
           <div className="detail-main-column">
+            {auction.image_url && (
+              <section className="detail-image-panel">
+                <img
+                  src={auction.image_url}
+                  alt={auction.title}
+                  className="auction-detail-image"
+                />
+              </section>
+            )}
+
             <section className="detail-panel countdown-panel">
               <div className="panel-heading">
                 <div>

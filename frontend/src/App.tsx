@@ -1,5 +1,5 @@
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link } from "react-router-dom";
 import "./App.css";
@@ -38,6 +38,26 @@ function App() {
   const [startTime, setStartTime] = useState("");
   const [endTime, setEndTime] = useState("");
 
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [imagePreview, setImagePreview] = useState("");
+
+  const imageInputRef = useRef<HTMLInputElement>(null);
+
+  // Generate and clean up the selected image preview URL.
+  useEffect(() => {
+    if (!imageFile) {
+      setImagePreview("");
+      return;
+    }
+
+    const previewUrl = URL.createObjectURL(imageFile);
+    setImagePreview(previewUrl);
+
+    return () => {
+      URL.revokeObjectURL(previewUrl);
+    };
+  }, [imageFile]);
+
   async function loadAuctions() {
     try {
       setLoading(true);
@@ -58,7 +78,49 @@ function App() {
     void loadAuctions();
   }, []);
 
-  async function handleCreateAuction(event: FormEvent<HTMLFormElement>) {
+  function handleImageChange(
+    event: React.ChangeEvent<HTMLInputElement>
+  ) {
+    const file = event.target.files?.[0];
+
+    setCreateError("");
+
+    if (!file) {
+      return;
+    }
+
+    const allowedTypes = [
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+    ];
+
+    if (!allowedTypes.includes(file.type)) {
+      setCreateError("Only JPEG, PNG and WebP images are allowed.");
+      event.target.value = "";
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      setCreateError("Image size must not exceed 5 MB.");
+      event.target.value = "";
+      return;
+    }
+
+    setImageFile(file);
+  }
+
+  function removeSelectedImage() {
+    setImageFile(null);
+
+    if (imageInputRef.current) {
+      imageInputRef.current.value = "";
+    }
+  }
+
+  async function handleCreateAuction(
+    event: FormEvent<HTMLFormElement>
+  ) {
     event.preventDefault();
 
     setCreateError("");
@@ -112,6 +174,7 @@ function App() {
         startingPrice: price,
         startTime: start.toISOString(),
         endTime: end.toISOString(),
+        image: imageFile,
       });
 
       setTitle("");
@@ -119,6 +182,11 @@ function App() {
       setStartingPrice("");
       setStartTime("");
       setEndTime("");
+      setImageFile(null);
+
+      if (imageInputRef.current) {
+        imageInputRef.current.value = "";
+      }
 
       setCreateSuccess("Your auction has been created successfully.");
       setShowCreateForm(false);
@@ -265,7 +333,9 @@ function App() {
             <div className="state-panel">
               <p className="eyebrow">A fresh beginning</p>
               <h3>No auctions just yet.</h3>
-              <p>Be the first to bring something interesting to the marketplace.</p>
+              <p>
+                Be the first to bring something interesting to the marketplace.
+              </p>
             </div>
           )}
 
@@ -278,11 +348,20 @@ function App() {
                       LOT {String(auction.id).padStart(3, "0")}
                     </span>
 
-                    <div className="visual-art" aria-hidden="true">
-                      <span className="visual-ring" />
-                      <span className="visual-diamond" />
-                      <span className="visual-center" />
-                    </div>
+                    {auction.image_url ? (
+                      <img
+                        src={auction.image_url}
+                        alt={auction.title}
+                        className="auction-card-image"
+                        loading="lazy"
+                      />
+                    ) : (
+                      <div className="visual-art" aria-hidden="true">
+                        <span className="visual-ring" />
+                        <span className="visual-diamond" />
+                        <span className="visual-center" />
+                      </div>
+                    )}
 
                     <span className="visual-caption">
                       BID.HOUSE / COLLECTION
@@ -355,7 +434,9 @@ function App() {
                 }}
               >
                 {showCreateForm ? "Close form" : "Create an auction"}
-                <span aria-hidden="true">{showCreateForm ? "−" : "↗"}</span>
+                <span aria-hidden="true">
+                  {showCreateForm ? "−" : "↗"}
+                </span>
               </button>
             ) : (
               <Link to="/login" className="primary-button">
@@ -440,6 +521,38 @@ function App() {
                   />
                 </div>
               </div>
+
+              <div className="form-field">
+                <label htmlFor="auction-image">Auction image (optional)</label>
+                <input
+                  ref={imageInputRef}
+                  id="auction-image"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={handleImageChange}
+                  disabled={creating}
+                />
+                <small>JPEG, PNG or WebP. Maximum size: 5 MB.</small>
+              </div>
+
+              {imagePreview && (
+                <div className="image-preview-container">
+                  <p>Image preview</p>
+                  <img
+                    src={imagePreview}
+                    alt="Selected auction item preview"
+                    className="image-preview"
+                  />
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    onClick={removeSelectedImage}
+                    disabled={creating}
+                  >
+                    Remove image
+                  </button>
+                </div>
+              )}
 
               {createError && (
                 <p className="form-error" role="alert">
