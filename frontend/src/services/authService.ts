@@ -1,4 +1,4 @@
-const API_URL = "/api";
+import { API_BASE_URL } from "./api";
 
 export interface User {
     id: number;
@@ -30,7 +30,7 @@ export async function registerUser(
     email: string,
     password: string
 ): Promise<AuthResponse> {
-    const response = await fetch(`${API_URL}/auth/register`, {
+    const response = await fetch(`${API_BASE_URL}/auth/register`, {
         method: "POST",
         headers: {
             "Content-Type": "application/json",
@@ -51,7 +51,7 @@ export async function loginUser(
     email: string,
     password: string
 ): Promise<AuthResponse> {
-    const response = await fetch(`${API_URL}/auth/login`, {
+    const response = await fetch(`${API_BASE_URL}/auth/login`, {
         method: "POST",
         headers: {
             "Content-Type": "application/json",

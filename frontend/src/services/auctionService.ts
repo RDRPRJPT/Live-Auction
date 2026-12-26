@@ -1,5 +1,6 @@
 import type { Auction, Bid } from "../types/auction";
 import { getToken } from "./authService";
+import { API_BASE_URL } from "./api";
 
 interface AuctionsResponse {
     success: boolean;
@@ -29,7 +30,7 @@ function getAuthHeaders(): HeadersInit {
 }
 
 export async function fetchAuctions(): Promise<Auction[]> {
-    const response = await fetch("/api/auctions");
+    const response = await fetch(`${API_BASE_URL}/auctions`);
 
     if (!response.ok) {
         throw new Error(`Request failed with status ${response.status}`);
@@ -45,7 +46,7 @@ export async function fetchAuctions(): Promise<Auction[]> {
 }
 
 export async function fetchAuctionById(id: number): Promise<Auction> {
-    const response = await fetch(`/api/auctions/${id}`);
+    const response = await fetch(`${API_BASE_URL}/auctions/${id}`);
 
     if (!response.ok) {
         throw new Error("Failed to fetch auction details");
@@ -65,7 +66,7 @@ export async function fetchAuctionById(id: number): Promise<Auction> {
 }
 
 export async function fetchAuctionBids(id: number): Promise<Bid[]> {
-    const response = await fetch(`/api/auctions/${id}/bids`);
+    const response = await fetch(`${API_BASE_URL}/auctions/${id}/bids`);
 
     if (!response.ok) {
         throw new Error("Failed to fetch bid history");
@@ -99,7 +100,7 @@ export async function createAuction(
         formData.append("image", auction.image);
     }
 
-    const response = await fetch("/api/auctions", {
+    const response = await fetch(`${API_BASE_URL}/auctions`, {
         method: "POST",
         headers: getAuthHeaders(),
         body: formData,
@@ -122,14 +123,17 @@ export async function placeBid(
     auctionId: number,
     amount: number
 ): Promise<void> {
-    const response = await fetch(`/api/auctions/${auctionId}/bids`, {
-        method: "POST",
-        headers: {
-            ...getAuthHeaders(),
-            "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ amount }),
-    });
+    const response = await fetch(
+        `${API_BASE_URL}/auctions/${auctionId}/bids`,
+        {
+            method: "POST",
+            headers: {
+                ...getAuthHeaders(),
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ amount }),
+        }
+    );
 
     const data: {
         success: boolean;

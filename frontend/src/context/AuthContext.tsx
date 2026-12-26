@@ -15,6 +15,8 @@ import {
     type User,
 } from "../services/authService";
 
+import { API_BASE_URL } from "../services/api";
+
 interface AuthContextType {
     user: User | null;
     loading: boolean;
@@ -33,7 +35,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const [user, setUser] = useState<User | null>(null);
     const [loading, setLoading] = useState(true);
 
-    // Restore the session when the application loads.
     useEffect(() => {
         async function restoreSession() {
             const token = getToken();
@@ -44,7 +45,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             }
 
             try {
-                const response = await fetch("/api/users/me", {
+                const response = await fetch(`${API_BASE_URL}/users/me`, {
                     headers: {
                         Authorization: `Bearer ${token}`,
                     },
