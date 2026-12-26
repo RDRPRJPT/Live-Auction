@@ -1,9 +1,11 @@
+
 import dotenv from "dotenv";
 import { Pool } from "pg";
 
 dotenv.config();
 
 const isTest = process.env.NODE_ENV === "test";
+const isProduction = process.env.NODE_ENV === "production";
 
 const database = isTest
     ? process.env.TEST_DB_NAME
@@ -35,7 +37,11 @@ const pool = new Pool({
     password: process.env.DB_PASSWORD,
     database,
 
-    // Connection pool configuration
+    // Enable SSL for the production Neon database.
+    ssl: isProduction
+        ? { rejectUnauthorized: true }
+        : false,
+
     max: 10,
     idleTimeoutMillis: 30000,
     connectionTimeoutMillis: 5000,
