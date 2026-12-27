@@ -1,3 +1,4 @@
+
 import cloudinary from "../config/cloudinary.js";
 import { Request, Response } from "express";
 import pool from "../config/db.js";
@@ -15,6 +16,11 @@ interface CreateAuctionRequest {
 
 interface PlaceBidRequest {
     amount: number;
+}
+
+interface CloudinaryUploadResult {
+    imageUrl: string;
+    publicId: string;
 }
 
 const MAX_NUMERIC_12_2 = 9999999999.99;
@@ -52,9 +58,11 @@ function isValidPrice(value: unknown): value is number {
         Math.abs(value * 100 - Math.round(value * 100)) < 0.0000001
     );
 }
+
+// Upload an image and retain its Cloudinary public ID for cleanup.
 function uploadAuctionImageToCloudinary(
     file: Express.Multer.File
-): Promise<string> {
+): Promise<CloudinaryUploadResult> {
     return new Promise((resolve, reject) => {
         const uploadStream = cloudinary.uploader.upload_stream(
             {
@@ -67,13 +75,36 @@ function uploadAuctionImageToCloudinary(
                     return;
                 }
 
-                resolve(result.secure_url);
+                resolve({
+                    imageUrl: result.secure_url,
+                    publicId: result.public_id,
+                });
             }
         );
 
         uploadStream.end(file.buffer);
     });
 }
+
+// Delete an uploaded image if its database operation fails.
+async function deleteAuctionImageFromCloudinary(
+    publicId: string
+): Promise<void> {
+    const result = await cloudinary.uploader.destroy(
+        publicId,
+        {
+            resource_type: "image",
+            type: "upload",
+        }
+    );
+
+    if (result.result !== "ok" && result.result !== "not found") {
+        throw new Error(
+            `Cloudinary image cleanup returned: ${result.result}`
+        );
+    }
+}
+
 // --------------------------------------------------
 // GET ALL AUCTIONS
 // --------------------------------------------------
@@ -163,7 +194,7 @@ export async function getAuctionById(
                 ) AS winner
 
              FROM auctions a
-             LEFT JOIN bids b ON a.id = b.auction_id
+             LEFT JOIN bids b ON b.auction_id = a.id
              WHERE a.id = $1
              GROUP BY a.id`,
             [auctionId]
@@ -235,7 +266,7 @@ export async function getAuctionBids(
                 b.created_at,
                 u.username AS bidder_username
              FROM bids b
-             JOIN users u ON b.bidder_id = u.id
+             JOIN users u ON u.id = b.bidder_id
              WHERE b.auction_id = $1
              ORDER BY b.created_at DESC`,
             [auctionId]
@@ -260,11 +291,12 @@ export async function getAuctionBids(
 // CREATE AUCTION
 // --------------------------------------------------
 
-
 export async function createAuction(
     req: Request<{}, {}, CreateAuctionRequest>,
     res: Response
 ): Promise<void> {
+    let uploadedImagePublicId: string | null = null;
+
     try {
         const sellerId = req.user?.userId;
 
@@ -363,7 +395,11 @@ export async function createAuction(
         let imageUrl: string | null = null;
 
         if (req.file) {
-            imageUrl = await uploadAuctionImageToCloudinary(req.file);
+            const uploadResult =
+                await uploadAuctionImageToCloudinary(req.file);
+
+            imageUrl = uploadResult.imageUrl;
+            uploadedImagePublicId = uploadResult.publicId;
         }
 
         const result = await pool.query(
@@ -383,6 +419,9 @@ export async function createAuction(
             ]
         );
 
+        // Database insertion succeeded. Keep the Cloudinary image.
+        uploadedImagePublicId = null;
+
         res.status(201).json({
             success: true,
             message: "Auction created successfully",
@@ -392,13 +431,26 @@ export async function createAuction(
     } catch (error) {
         console.error("Failed to create auction:", error);
 
+        // Remove the uploaded image if auction creation failed.
+        if (uploadedImagePublicId) {
+            try {
+                await deleteAuctionImageFromCloudinary(
+                    uploadedImagePublicId
+                );
+            } catch (cleanupError) {
+                console.error(
+                    "Failed to clean up orphaned Cloudinary image:",
+                    cleanupError
+                );
+            }
+        }
+
         res.status(500).json({
             success: false,
             message: "Failed to create auction",
         });
     }
 }
-
 
 // --------------------------------------------------
 // PLACE BID
