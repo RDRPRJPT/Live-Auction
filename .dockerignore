@@ -1,0 +1,14 @@
+node_modules
+frontend/node_modules
+frontend/dist
+dist
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+tests
+coverage
+*.log
+inspectConstraints.cjs
+inspectDefaults.cjs
