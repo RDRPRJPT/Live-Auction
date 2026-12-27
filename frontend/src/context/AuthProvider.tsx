@@ -39,8 +39,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                     },
                 });
 
+                if (response.status === 401 || response.status === 404) {
+                    removeToken();
+                    return;
+                }
+
                 if (!response.ok) {
-                    throw new Error("Session expired");
+                    throw new Error("Unable to verify session");
                 }
 
                 const data = await response.json();
@@ -48,11 +53,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 if (!cancelled) {
                     setUser(data.user);
                 }
-            } catch {
-                if (!cancelled) {
-                    removeToken();
-                    setUser(null);
-                }
+            } catch (error) {
+                console.error("Session restoration failed:", error);
             } finally {
                 if (!cancelled) {
                     setLoading(false);

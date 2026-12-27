@@ -656,7 +656,6 @@ export async function placeBid(
             bid: {
                 id: bid.id,
                 auction_id: bid.auction_id,
-                bidder_id: bid.bidder_id,
                 amount: bid.amount,
                 created_at: bid.created_at,
                 bidder_username: bidderResult.rows[0].username
