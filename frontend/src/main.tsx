@@ -7,7 +7,7 @@ import App from "./App";
 import AuctionDetails from "./pages/AuctionDetails";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
-import { AuthProvider } from "./context/AuthContext";
+import { AuthProvider } from "./context/AuthProvider";
 
 import "./index.css";
 
@@ -17,7 +17,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
             <AuthProvider>
                 <Routes>
                     <Route path="/" element={<App />} />
-                    <Route path="/auctions/:id" element={<AuctionDetails />} />
+                    <Route path="/auction/:id" element={<AuctionDetails />} />
                     <Route path="/login" element={<Login />} />
                     <Route path="/register" element={<Register />} />
                 </Routes>
