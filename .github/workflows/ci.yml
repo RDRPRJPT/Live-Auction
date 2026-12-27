@@ -1,0 +1,90 @@
+
+name: LiveAuction CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend:
+    name: Backend Tests
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: liveauction
+          POSTGRES_PASSWORD: liveauction_ci_password
+          POSTGRES_DB: live_auction_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U liveauction -d live_auction_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      NODE_ENV: test
+      DB_HOST: localhost
+      DB_PORT: 5432
+      DB_USER: liveauction
+      DB_PASSWORD: liveauction_ci_password
+      TEST_DB_NAME: live_auction_test
+      JWT_SECRET: ci_test_secret_do_not_use_in_production
+      CLOUDINARY_CLOUD_NAME: ci_test_cloud
+      CLOUDINARY_API_KEY: ci_test_key
+      CLOUDINARY_API_SECRET: ci_test_secret
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install backend dependencies
+        run: npm ci
+
+      - name: Build backend
+        run: npm run build
+
+      - name: Initialize test database
+        run: PGPASSWORD="$DB_PASSWORD" psql -h localhost -U "$DB_USER" -d "$TEST_DB_NAME" -f database/init.sql
+
+      - name: Run backend tests
+        run: npm test
+
+  frontend:
+    name: Frontend Checks
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Run ESLint
+        run: npm run lint
+
+      - name: Build frontend
+        run: npm run build
