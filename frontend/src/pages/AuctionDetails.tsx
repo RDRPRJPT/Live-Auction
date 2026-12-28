@@ -125,39 +125,43 @@ function AuctionDetails() {
         };
     }, [id]);
 
-    // Join the auction's Socket.IO room.
+    // Join or rejoin the auction room and synchronize data.
     useEffect(() => {
         if (!id || !/^\d+$/.test(id) || Number(id) <= 0) {
             return;
         }
 
         const auctionId = Number(id);
+        let cancelled = false;
 
-        socket.emit("joinAuction", auctionId);
-
-        return () => {
-            socket.emit("leaveAuction", auctionId);
-        };
-    }, [id]);
-
-    // Refresh information when bids arrive or the auction ends.
-    useEffect(() => {
         async function refreshAuctionData() {
-            if (!id || !/^\d+$/.test(id)) return;
-
             try {
-                const auctionId = Number(id);
-
                 const [updatedAuction, updatedBids] = await Promise.all([
                     fetchAuctionById(auctionId),
                     fetchAuctionBids(auctionId),
                 ]);
 
+                if (cancelled) return;
+
                 setAuction(updatedAuction);
                 setBids(updatedBids);
+
+                if (updatedAuction.status === "ended") {
+                    setAuctionEndedNotice(true);
+                }
             } catch (err) {
-                console.error("Failed to refresh auction:", err);
+                if (!cancelled) {
+                    console.error("Failed to refresh auction:", err);
+                }
             }
+        }
+
+        function handleConnect() {
+            // Socket.IO rooms are not retained after reconnection.
+            socket.emit("joinAuction", auctionId);
+
+            // Recover any updates missed while disconnected.
+            void refreshAuctionData();
         }
 
         function handleNewBid() {
@@ -169,12 +173,25 @@ function AuctionDetails() {
             void refreshAuctionData();
         }
 
+        socket.on("connect", handleConnect);
         socket.on("newBid", handleNewBid);
         socket.on("auctionEnded", handleAuctionEnded);
 
+        // The socket might already be connected when this effect runs.
+        if (socket.connected) {
+            handleConnect();
+        }
+
         return () => {
+            cancelled = true;
+
+            socket.off("connect", handleConnect);
             socket.off("newBid", handleNewBid);
             socket.off("auctionEnded", handleAuctionEnded);
+
+            if (socket.connected) {
+                socket.emit("leaveAuction", auctionId);
+            }
         };
     }, [id]);
 
