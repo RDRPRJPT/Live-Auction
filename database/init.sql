@@ -14,8 +14,8 @@ CREATE TABLE auctions (
     seller_id INTEGER NOT NULL REFERENCES users(id),
     title VARCHAR NOT NULL,
     description TEXT,
-    starting_price NUMERIC NOT NULL CHECK (starting_price > 0),
-    current_price NUMERIC NOT NULL CHECK (current_price >= starting_price),
+    starting_price NUMERIC(12,2) NOT NULL CHECK (starting_price > 0),
+    current_price NUMERIC(12,2) NOT NULL CHECK (current_price >= starting_price),
     start_time TIMESTAMPTZ NOT NULL,
     end_time TIMESTAMPTZ NOT NULL CHECK (end_time > start_time),
     status VARCHAR NOT NULL DEFAULT 'scheduled'
@@ -32,7 +32,7 @@ CREATE TABLE bids (
     id SERIAL PRIMARY KEY,
     auction_id INTEGER NOT NULL REFERENCES auctions(id),
     bidder_id INTEGER NOT NULL REFERENCES users(id),
-    amount NUMERIC NOT NULL CHECK (amount > 0),
+    amount NUMERIC(12,2) NOT NULL CHECK (amount > 0),
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
